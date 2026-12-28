@@ -4,11 +4,12 @@
 <nav></nav><main><header><div id=title></div><label id=find></label><div id=tools></div></header><div id=notice></div><section></section></main><dialog></dialog>
 <script src="../icons.js"></script><script src="../i18n.js"></script>
 <script>
-let lang=new URLSearchParams(location.search).get('lang')||'ru',cloud=true,busy=false,mode='read'
+let lang=new URLSearchParams(location.search).get('lang')||'ru',ready=true,cloud=true,busy=false,mode='read'
 const locale=()=>lang==='ru'?'ru-RU':'en-US',persist=()=>{},boot=()=>{},language=()=>{lang=lang==='ru'?'en':'ru';render()}
 const supa={rpc:async(_,p)=>({data:({teams:[{label:'Синтетическая студия',owner:true,id:'studio'}],rights:{add:true,edit:true},members:[{id:'sample',display_name:'Тестовый сотрудник',email:'synthetic-only@example.org'}],list:[{id:'x',name:'VeryLongSyntheticCompanyName'.repeat(3),status:'Active',day:'2026-12-28'}],audit:[]})[p.op]})}
 </script><script src="../teams.js"></script><script src="../app.js"></script>
 <script>
+db=seed()
 go(12)
 window.check=async()=>{
  await Teams.run('open')

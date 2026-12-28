@@ -228,7 +228,7 @@ function seed() {
   });
   return db;
 }
-let db = JSON.parse(localStorage.getItem(key) || "null") || seed(),
+let db = { rows: [] },
   page = 0,
   search = "",
   filter = "",
@@ -311,6 +311,7 @@ function find() {
   $("#q").focus();
 }
 onkeydown = (e) => {
+  if (!ready) return;
   if (
     !busy &&
     (e.ctrlKey || e.metaKey) &&
@@ -327,6 +328,7 @@ const match = (r) =>
     .toLowerCase()
     .includes(search);
 function render() {
+  if (!ready) return;
   draw();
   translate($("main"));
   translate($("nav"));
@@ -1118,8 +1120,6 @@ function exportData() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-save();
-render();
 boot();
 function reports() {
   const a = all("Deals");

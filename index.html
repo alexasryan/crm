@@ -1,10 +1,24 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru" data-starting>
   <meta charset="utf-8" /><meta
     name="viewport"
     content="width=device-width, initial-scale=1"
   /><title>Prism CRM</title
-  ><link rel="icon" href="data:," /><link rel="stylesheet" href="style.css" />
+  ><link rel="icon" href="data:," /><link rel="stylesheet" href="style.css?v=auth1" />
+  <style>
+    html[data-starting] body > :is(nav,main), html:not([data-starting]) #startup {display:none!important}
+    #startup {position:fixed;inset:0;display:grid;place-content:center;text-align:center;padding:20px;background:linear-gradient(135deg,#eff4ff,#faf8ff);color:#202743;font:16px system-ui}
+    #startup article {max-width:360px;padding:28px;background:#ffffffb8;border:1px solid white;border-radius:24px}
+    #startup button {margin:4px;min-height:44px;display:inline-flex}
+    html[lang=ru] #startup [lang=en],html[lang=en] #startup [lang=ru]{display:none}
+    @media(prefers-color-scheme:dark){#startup{background:#171c30;color:white}#startup article{background:#242b42;border-color:#424b67}}
+  </style>
+  <script>try{if(localStorage.getItem('prism.lang')==='en')document.documentElement.lang='en'}catch{}</script>
+  <div id="startup"><article><strong>Prism CRM</strong>
+    <div id="connection" role="status"><p><span lang="ru">Загрузка…</span><span lang="en">Loading…</span></p>
+    <button hidden style="display:none" id="retry" onclick="location.reload()"><span lang="ru">Повторить</span><span lang="en">Retry</span></button></div>
+  </article></div>
+  <script>window.addEventListener('error',()=>{const b=document.getElementById('retry');if(b){b.hidden=false;b.style.display='inline-flex'}},true)</script>
   <nav></nav>
   <main>
     <header>
@@ -16,10 +30,10 @@
     <section></section>
   </main>
   <dialog aria-labelledby="heading"></dialog>
-  <script src="icons.js"></script>
-  <script src="vendor.js"></script>
-  <script src="cloud.js"></script>
-  <script src="i18n.js"></script>
-  <script src="teams.js"></script>
-  <script src="app.js"></script>
+  <script src="icons.js?v=auth1"></script>
+  <script src="vendor.js?v=auth1"></script>
+  <script src="cloud.js?v=auth1"></script>
+  <script src="i18n.js?v=auth1"></script>
+  <script src="teams.js?v=auth1"></script>
+  <script src="app.js?v=auth1"></script>
 </html>

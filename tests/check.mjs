@@ -321,9 +321,10 @@ for(const lang of ['ru','en']){
  function element(id){
   return nodes[id] ||= {innerHTML:'',classList:{toggle(){}},lastElementChild:{lastElementChild:{remove(){}}},querySelector(){},querySelectorAll(){return []},showModal(){this.open=true},close(){this.open=false},setAttribute(){},removeAttribute(){}}
  }
- const context={lang,document:{getElementById:element,querySelector:element,documentElement:{},body:element('body'),createTreeWalker:()=>({nextNode:()=>false})},NodeFilter:{SHOW_TEXT:4},cloud:true,crypto,localStorage:{getItem:()=>null},window:{scrollTo(){}},scrollTo(){},persist(){},boot(){},locale:()=>lang,busy:false,supa:{rpc:async(_,v)=>({data:await ui(a,v.op,v.args)})}}
+ const context={lang,document:{getElementById:element,querySelector:element,documentElement:{},body:element('body'),createTreeWalker:()=>({nextNode:()=>false})},NodeFilter:{SHOW_TEXT:4},ready:true,cloud:true,crypto,localStorage:{getItem:()=>null},window:{scrollTo(){}},scrollTo(){},persist(){},boot(){},locale:()=>lang,busy:false,supa:{rpc:async(_,v)=>({data:await ui(a,v.op,v.args)})}}
  vm.createContext(context)
  for(const name of ['icons.js','i18n.js','teams.js','app.js'])vm.runInContext(fs.readFileSync(name,'utf8'),context)
+ vm.runInContext('db=seed()',context)
  context.menu()
  assert.ok(nodes.dialog.innerHTML.includes(lang==='ru'?'Команды':'Teams'))
  context.go(12)
@@ -336,3 +337,5 @@ for(const lang of ['ru','en']){
 }
 console.log('PASS personal/team switch and sidebar/More wiring')
 await db.close()
+
+await import('./startup.mjs')

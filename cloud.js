@@ -41,6 +41,7 @@ function fail(e) {
   );
 }
 function authForm(kind = "Sign in") {
+  if (ready && !cloud) gate("guest");
   dialog.innerHTML =
     "<form class=stack>" +
     row(
@@ -72,6 +73,7 @@ function authForm(kind = "Sign in") {
     e.preventDefault();
     const { email, password } = Object.fromEntries(new FormData(form));
     form.inert = true;
+    if (kind === "Sign in" || kind === "Register") gate();
     msg.textContent = tr("Loading…");
     try {
       let { data, error } = await {
@@ -96,17 +98,65 @@ function authForm(kind = "Sign in") {
       if (data?.session || kind === "New password") {
         dialog.close();
         await boot();
-      } else msg.textContent = tr("Check your email on this device.");
+      } else {
+        if (kind === "Register") gate("guest");
+        msg.textContent = tr("Check your email on this device.");
+      }
     } catch (err) {
+      gate("error");
       msg.textContent = fail(err);
     } finally {
       form.inert = false;
     }
   };
 }
-async function boot() {
+function gate(state = "loading") {
   ready = false;
-  notice("Loading…");
+  document.documentElement.setAttribute("data-starting", "");
+  document.documentElement.lang = lang;
+  document.title = "Prism CRM";
+  if (page === 12) Teams.leave();
+  page = 0;
+  db = { rows: [] };
+  baseline = null;
+  historyRows = [];
+  for (const selector of ["nav", "section", "#title", "#tools"]) $(selector).innerHTML = "";
+  $("#q").value = "";
+  notice("");
+  const retry = btn(lang === "ru" ? "Повторить" : "Retry", "location.reload()");
+  const login = btn(tr("Sign in"), "authForm()", "primary");
+  $("#connection").innerHTML = state === "guest"
+    ? "<p>" + login + btn(tr("Register"), "authForm('Register')") + "</p>" +
+      btn(tr("Demo"), "openDemo()", "flat") + btn(lang === "ru" ? "EN" : "RU", "language();gate('guest')")
+    : state === "error" ? "<p>" + fail() + "</p>" + retry + login
+    : state === "logout" ? "<p>" + fail() + "</p>" + btn(tr("Sign out"),"logout()")
+    : "<p>" + tr("Loading…") + "</p>";
+}
+function reveal() {
+  if (leaving) return;
+  ready = true;
+  go(0);
+  document.documentElement.removeAttribute("data-starting");
+}
+function openDemo() {
+  if (cloud || account || ready || dialog.open) return;
+  try {
+    db = JSON.parse(localStorage.getItem(key) || "null") || seed();
+    if (!valid(db)) throw Error();
+    reveal();
+    save();
+  } catch { gate("error"); }
+}
+let leaving = false;
+window.addEventListener("pagehide", () => {
+  leaving = true;
+  dialog.close();
+  gate();
+});
+window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
+
+async function boot() {
+  gate();
   try {
     const url = new URL(location.href),
       code = url.searchParams.get("code");
@@ -116,6 +166,7 @@ async function boot() {
       location.hash.includes("access_token")
     )
       history.replaceState(null, "", location.pathname);
+    if (url.searchParams.has("error")) throw Error();
     if (code) {
       const { data, error } = await supa.auth.exchangeCodeForSession(code);
       if (error) throw error;
@@ -124,29 +175,30 @@ async function boot() {
         data.redirectType === "PASSWORD_RECOVERY"
       ) {
         authForm("New password");
-        notice("New password");
+        $("#connection").innerHTML = btn(tr("New password"), "authForm('New password')");
         return;
       }
     }
     if (!supa) throw Error();
     const {
-      data: { session },
+      data: { session }, error: sessionError,
     } = await supa.auth.getSession();
+    if (sessionError) throw sessionError;
     if (!session) {
-      notice("");
+      gate("guest");
       return;
     }
     const {
       data: { user },
       error,
     } = await supa.auth.getUser();
-    if (error || !user?.email_confirmed_at) throw error;
+    if (error || !user?.email_confirmed_at || user.id !== session.user.id) throw error;
     account = user.id;
     await reloadCloud();
   } catch (e) {
-    notice(fail(e));
-  } finally {
-    ready = true;
+    cloud = false;
+    account = "";
+    gate("error");
   }
 }
 async function reloadCloud() {
@@ -162,18 +214,17 @@ async function reloadCloud() {
   db = next;
   baseline = structuredClone(db);
   cloud = true;
-  historyRows =
-    (
-      await supa
+  const audit = await supa
         .from("audit_log")
         .select("created_at,action")
         .order("created_at", { ascending: false })
-        .limit(12)
-    ).data || [];
-  notice("");
-  go(0);
+        .limit(12);
+  if (audit.error) throw audit.error;
+  historyRows = audit.data || [];
+  reveal();
 }
 async function persist() {
+  if (!ready) return;
   if (!cloud) {
     localStorage.setItem(key, JSON.stringify(db));
     return;
@@ -211,9 +262,14 @@ async function persist() {
 }
 async function logout() {
   if (busy) return;
-  let { error } = await supa.auth.signOut({ scope: "local" });
-  if (error) {
-    notice(fail(error));
+  leaving = true;
+  dialog.close();
+  gate();
+  try {
+    const { error } = await supa.auth.signOut({ scope: "local" });
+    if (error) throw error;
+  } catch {
+    gate("logout");
     return;
   }
   location.replace(location.pathname);
@@ -303,11 +359,15 @@ async function restore(input) {
 
 supa?.auth.onAuthStateChange((event, session) => {
   if (
-    cloud &&
+    !leaving &&
     (event === "SIGNED_OUT" ||
-      (session?.user?.id && session.user.id !== account))
+      (session?.user?.id && (account || ready) && session.user.id !== account))
   ) {
-    document.body.hidden = true;
+    leaving = true;
+    if (typeof go === "function") {
+      dialog.close();
+      gate();
+    }
     location.replace(location.pathname);
   }
 });
