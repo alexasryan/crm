@@ -40,21 +40,36 @@ await run(
 );
 const call = (mail, op, args = {}) =>
   db.query("select prism_tool($1,$2,$3) as value", [mail, op, args]);
-await assert.rejects(call("a@example.org", "list_contacts"));
+await assert.rejects(call("sites:a", "list_contacts"));
 await db.query("select set_config('request.headers',$1,false)", [
   JSON.stringify({ "x-prism-proof": proof }),
 ]);
+const begin=async s=>(await call(s,"begin_pairing",{confirmed:true})).rows[0].value.pairing_reference
+const confirmCode=async (uid,ref)=>{
+ await run("set role authenticated;set request.uid='"+uid+"'")
+ try{return await db.query('select confirm_prism_pair($1)',[ref])}finally{await run('set role anon')}
+}
+await assert.rejects(call("sites:a","get_dashboard_summary"))
+let one=await begin('sites:a'),two=await begin('sites:a')
+await assert.rejects(confirmCode(a,one))
+await confirmCode(a,two)
+await assert.rejects(confirmCode(b,two))
+const three=await begin('sites:b')
+await run("reset role;update prism.pairs set expires=now()-interval '1 minute' where workspace is null;set role anon")
+await assert.rejects(confirmCode(b,three))
+await confirmCode(b,await begin('sites:b'))
+await run("set request.uid='"+a+"'")
 assert.equal(
-  (await call("a@example.org", "search_contacts", { query: "ali" })).rows[0]
+  (await call("sites:a", "search_contacts", { query: "ali" })).rows[0]
     .value.length,
   1,
 );
 assert.equal(
-  (await call("b@example.org", "get_contact", { id: r })).rows[0].value.length,
+  (await call("sites:b", "get_contact", { id: r })).rows[0].value.length,
   0,
 );
 await assert.rejects(
-  call("a@example.org", "create_task", { name: "Demo", confirmed: true }),
+  call("sites:a", "create_task", { name: "Demo", confirmed: true }),
 );
 const consent = async (mode) =>
   run(
@@ -67,7 +82,7 @@ const request = (method, name, args, auth = true) =>
     method: "POST",
     headers: auth
       ? {
-          "oai-authenticated-user-email": "a@example.org",
+          "oai-authenticated-user-email": "other@example.org",
           "oai-authenticated-user-id": "a",
         }
       : {},
@@ -92,7 +107,7 @@ assert.equal(
 );
 assert.equal(
   (await (await mcp(request("tools/list"), env)).json()).result.tools.length,
-  14,
+  15,
 );
 assert.ok(
   (
@@ -132,4 +147,8 @@ assert.equal(
 console.log(
   "PASS MCP discovery, search, ID isolation, denial, confirmed write, revoke",
 );
-await db.close();
+await consent('write')
+await assert.rejects(call('sites:a','list_tasks'))
+await assert.rejects(confirmCode(a,two))
+console.log('PASS expiry, supersession, replay, distinct email, revoke + re-enable')
+await db.close()

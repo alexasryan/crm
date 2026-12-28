@@ -37,6 +37,8 @@ function tool(name, properties = {}, required = [], write = false) {
     },
   });
 }
+tool("begin_pairing",{confirmed},["confirmed"],true);
+tools[0].description="Start linking this Sites identity after explicit request. Copy the public one-time reference to Prism Settings within five minutes. Never enter references from other people.";
 tool("get_dashboard_summary");
 for (const n of ["contacts", "companies", "deals", "tasks", "calendar_events"])
   tool("list_" + n, { ...page, day });
@@ -113,8 +115,8 @@ function valid(schema, args) {
 }
 export async function mcp(request, env, send = fetch) {
   if (request.method !== "POST") return new Response(null, { status: 405 });
-  const mail = request.headers.get("oai-authenticated-user-email");
-  if (!mail || !request.headers.get("oai-authenticated-user-id"))
+  const subject=request.headers.get("oai-authenticated-user-id");
+  if (!subject || subject.length>294)
     return new Response(null, { status: 401 });
   const q = await request.json().catch(() => null);
   if (!q || q.jsonrpc !== "2.0") return new Response(null, { status: 400 });
@@ -148,7 +150,7 @@ export async function mcp(request, env, send = fetch) {
         message: "Check parameters and explicit approval.",
       },
     });
-  if (!env.PRISM_PROOF) return new Response(null, { status: 403 });
+  if (!env.PRISM_PROOF || !env.PRISM_PUBLIC) return new Response(null, { status: 503 });
   try {
     const r = await send(
       "https://jyxbgmkuhcsjviqtuxom.supabase.co/rest/v1/rpc/prism_tool",
@@ -160,10 +162,11 @@ export async function mcp(request, env, send = fetch) {
           "x-prism-proof": env.PRISM_PROOF,
           "content-type": "application/json",
         },
-        body: JSON.stringify({ mail, op: t.name, args }),
+        body: JSON.stringify({ mail: 'sites:'+subject, op: t.name, args }),
       },
     );
-    if ([401, 403].includes(r.status))
+    if (r.status===502) return new Response(null,{status:502});
+    if ([401,403].includes(r.status))
       return new Response(null, { status: 403 });
     if (!r.ok) throw Error();
     return result({

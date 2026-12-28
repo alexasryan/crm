@@ -221,9 +221,8 @@ async function logout() {
 function integration() {
   return (
     "<div class=stack><h2>ChatGPT · Sites MCP</h2><p>" +
-    tr(
-      "Requires a private plugin and matching verified email. No automatic transfer.",
-    ) +
+    (lang==='ru'?'Выберите доступ. Попросите ChatGPT начать привязку Prism. Подтвердите только код из собственного чата. Отключение разрывает связь.':'Choose access, then ask ChatGPT to begin Prism pairing. Only confirm your own chat’s code. Off unlinks the account.') + '</p>' +
+    (mode==='off'?'':btn(lang==='ru'?'Привязать ChatGPT':'Link ChatGPT','confirmPair()')) + '<p>' +
     '</p><select aria-label="ChatGPT" onchange="changeMode(this.value)">' +
     ["off", "read", "write"]
       .map(
@@ -312,3 +311,16 @@ supa?.auth.onAuthStateChange((event, session) => {
     location.replace(location.pathname);
   }
 });
+
+async function confirmPair(){
+ if (!cloud || busy || mode==='off') return;
+ const ru=lang==='ru';
+ const code=prompt(ru?'Вставьте код из собственного чата Prism (5 минут)':'Paste your own Prism chat reference (5 minutes)')?.trim();
+ if (!code) return;
+ if (!/^[a-f0-9]{32}$/.test(code)) return alert(ru?'Неверный формат':'Invalid format');
+ if (!confirm((ru?'Предоставить этому аккаунту ChatGPT доступ к вашим данным? Не подтверждайте чужие коды. ':'Grant this ChatGPT account access? Never confirm someone else’s code. ')+tr(mode))) return;
+ const {data,error}=await supa.rpc('confirm_prism_pair',{code});
+ if(error || data!==true) return alert(ru?'Проверьте доступ и срок кода. Для замены связи сначала отключите доступ.':'Check access and expiry. To replace a link, turn access off first.');
+ alert(ru?'ChatGPT подключён':'ChatGPT linked');
+ location.reload();
+}
