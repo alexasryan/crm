@@ -727,9 +727,22 @@ strong {
   }
 }
 
-dialog.team{width:min(540px,96vw);max-height:90dvh;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain}
-.team button{white-space:normal;overflow-wrap:anywhere;min-height:44px}
-.team .teamnav{flex-wrap:wrap}
-.team label.row input[type=checkbox]{width:21px;height:21px;flex:none}
-.team form{border-top:1px solid var(--line);padding-top:12px}
-@media(max-width:540px){dialog.team{width:100%;padding:16px 14px calc(16px + env(safe-area-inset-bottom))}.team input,.team select,.team textarea{font-size:16px}.team .teamnav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.teams-page #find,.teams-page #tools .mobile{display:none}
+.team{overflow-wrap:anywhere;display:grid;gap:16px}
+.team .teamnav,.workspaces{flex-wrap:wrap}
+.team [tabindex="-1"]:focus{outline:none}
+.team button,.team summary{min-height:44px;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
+.team label.row input[type=checkbox]{width:22px;height:22px;flex:none}
+.team .team-content,.rights-grid{display:grid;gap:14px}
+.team form{padding:18px;border:1px solid var(--line);background:var(--glass);border-radius:20px}
+.team .rights-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.team .workspaces .selected{border:2px solid var(--ink)}
+.team input,.team select,.team textarea{max-width:100%;width:100%}
+.team input[type=checkbox]{width:auto}
+.team textarea{min-height:88px}
+.team .team-content>form,.team .team-content>details{width:min(100%,640px)}
+.team [role=alert]{font-weight:bold}
+@media(min-width:841px){nav .pill:nth-child(2){overflow-y:auto;min-height:0}nav .pill button{flex-shrink:0}}
+@media(max-width:840px){.team .teamnav,.team .workspaces{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.team input,.team select,.team textarea{font-size:16px}.team .rights-grid{grid-template-columns:1fr}.team form{padding:12px}.team .row{flex-wrap:wrap}.team{padding-bottom:env(safe-area-inset-bottom)}}
+@media(prefers-reduced-motion:no-preference){.team-content{animation:show .18s ease-out}}

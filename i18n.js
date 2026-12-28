@@ -1,4 +1,5 @@
 const ru = {
+  Teams: "Команды",
   Overview: "Обзор",
   Contacts: "Контакты",
   Pipeline: "Воронка",

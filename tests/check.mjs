@@ -159,9 +159,13 @@ const ui=async (person,op,args={})=>{
 const bot=async (subject,op,args={})=>(await db.query('select prism_team_tool($1,$2,$3) v',[subject,op,args])).rows[0].v
 const {team}=await ui(a,'create',{label:'Studio'})
 const owner=(op,args={})=>ui(a,op,{team,...args}), staff=(op,args={})=>ui(b,op,{team,...args})
-const {code}=await owner('invite',{email:'b@example.org'})
+const {code}=await owner('invite',{display_name:'Sam',email:'b@example.org'})
+await assert.rejects(owner('invite',{display_name:'Sam',email:'B@Example.org'}))
 await assert.rejects(ui(a,'accept',{code}))
 await ui(b,'accept',{code})
+assert.equal((await owner('members'))[0].display_name,'Sam')
+await assert.rejects(owner('invite',{email:'b@example.org',display_name:'Another'}))
+await assert.rejects(staff('invite',{email:'c@example.org',display_name:'Another'}))
 await assert.rejects(ui(b,'accept',{code}))
 await assert.rejects(staff('grant',{person:b,kind:'Contacts',scope:'all'}))
 await assert.rejects(staff('members'))
@@ -219,7 +223,7 @@ await owner('revoke',{person:b})
 await assert.rejects(staff('list',{kind:'Deals'}))
 await assert.rejects(bot('sites:b','list_deals',{team}))
 assert.ok((await owner('audit')).some(x=>x.action==='revoke'))
-await ui(b,'accept',await owner('invite',{email:'b@example.org'}))
+await ui(b,'accept',await owner('invite',{display_name:'Sam',email:'b@example.org'}))
 await assert.rejects(staff('list',{kind:'Deals'}))
 assert.equal((await call('sites:a','list_contacts')).rows[0].value.length,1)
 console.log('PASS teams, grants, assignment, isolation, MCP, revocation, rejoin, personal regression')
@@ -234,7 +238,7 @@ const transport=async (url,options)=>{
 assert.equal((await mcp(request('tools/call','list_contacts',{team}),env,transport)).status,200)
 assert.equal(routed,true)
 await assert.rejects(bot('sites:b','team_edit_record',{team,kind:'Contacts',rev:1,id:r,name:'blocked',confirmed:true}))
-const oldCode=await owner('invite',{email:'c@example.org'})
+const oldCode=await owner('invite',{display_name:'Sam',email:'c@example.org'})
 await owner('cancel',{email:'c@example.org'})
 assert.equal((await rows("select count(*)::int n from public.profiles").catch(()=>[])).length,0)
 await run('reset role')
@@ -243,8 +247,8 @@ await run('set role anon')
 import vm from 'node:vm'
 const teamSource=fs.readFileSync('teams.js','utf8')
 for(const lang of ['en','ru']){
- let dialog={classList:{add(){}},querySelector(){},addEventListener(){},showModal(){this.open=true}}
- const ctx={lang,cloud:true,busy:false,now:'2026-12-28',locale:()=>lang,tr:x=>x,esc:x=>String(x).replaceAll('<','&lt;'),confirm:()=>true,dialog,FormData:class {constructor(obj){return Object.entries(obj)}},supa:{rpc:async(name,{op,args})=>{assert.equal(name,'team_ui');return {data:await ui(a,op,args)}}}}
+ let dialog={querySelector(){},setAttribute(){},removeAttribute(){}}
+ const ctx={lang,window:{scrollTo(){}},document:{getElementById:()=>dialog},cloud:true,busy:false,now:'2026-12-28',locale:()=>lang,tr:x=>x,esc:x=>String(x).replaceAll('<','&lt;'),confirm:()=>true,dialog,FormData:class {constructor(obj){return Object.entries(obj)}},supa:{rpc:async(name,{op,args})=>{assert.equal(name,'team_ui');return {data:await ui(a,op,args)}}}}
  vm.runInNewContext(teamSource+';this.dispatch=Teams.run',ctx)
  await ctx.dispatch('open')
  assert.match(dialog.innerHTML,/Studio/)
@@ -252,6 +256,10 @@ for(const lang of ['en','ru']){
  assert.match(dialog.innerHTML,/Unassigned/)
  await ctx.dispatch('members')
  assert.match(dialog.innerHTML,/b@example.org/)
+ await ctx.dispatch('newStaff')
+ assert.match(dialog.innerHTML,/display_name/)
+ assert.doesNotMatch(dialog.innerHTML,/type="password"/)
+ await ctx.dispatch('permissions')
  await ctx.dispatch('person:0')
  assert.equal((dialog.innerHTML.match(/type=checkbox/g)||[]).length,16)
  await ctx.dispatch('audit')
@@ -266,4 +274,65 @@ for(const lang of ['en','ru']){
  assert.match(dialog.innerHTML,/Unassigned/)
 }
 console.log('PASS worker route + RU/EN controller with synthetic Postgres')
+const issueLink=async user=>{
+ await run("set role authenticated;set request.uid='"+user+"'")
+ try{return (await db.query("select my_link(null) v")).rows[0].v}finally{await run("set role anon")}
+}
+const finish=async (user,code)=>{
+ await run("set role authenticated;set request.uid='"+user+"'")
+ try{return (await db.query('select my_link($1) v',[code])).rows[0].v}finally{await run('set role anon')}
+}
+const reply=async (ref,subject='sites:new')=>(await db.query("select answer_link($1,'begin_pairing',$2) v",[subject,{request_code:ref,confirmed:true}])).rows[0].v.confirmation_code
+assert.ok((await issueLink(a)).linked)
+await run("set request.uid='"+b+"'")
+await consent('off')
+await consent('read')
+const stale=(await issueLink(b)).request_code
+const active=(await issueLink(b)).request_code
+await assert.rejects(reply(stale))
+await assert.rejects(reply(active,'sites:a'))
+const back=await reply(active)
+await assert.rejects(reply(active))
+await assert.rejects(finish(a,back))
+await run("set request.uid='"+b+"'")
+await consent('off')
+await consent('read')
+await assert.rejects(finish(b,back))
+const expired=(await issueLink(b)).request_code
+await run("reset role;update prism.link_requests set expires=now()-interval '1 second';set role anon")
+await assert.rejects(reply(expired))
+const ticket=(await issueLink(b)).request_code
+const response=await mcp(request('tools/call','begin_pairing',{request_code:ticket,confirmed:true}),env,async(url,opt)=>{
+ assert.ok(url.endsWith('/answer_link'))
+ const result=await reply(JSON.parse(opt.body).args.request_code)
+ return Response.json({confirmation_code:result})
+})
+const answer=JSON.parse((await response.json()).result.content[0].text).confirmation_code
+assert.ok((await finish(b,answer)).linked)
+await assert.rejects(finish(b,answer))
+assert.ok((await issueLink(a)).linked)
+await run("set request.uid='"+b+"'")
+await consent('off')
+await assert.rejects(call('sites:new','list_contacts'))
+console.log('PASS named invite, duplicate denial, pairing, wrong user, expiry, replay, revoke, owner preservation')
+// Exercise the page entry point and both navigation paths without any browser storage.
+for(const lang of ['ru','en']){
+ const nodes={}
+ function element(id){
+  return nodes[id] ||= {innerHTML:'',classList:{toggle(){}},lastElementChild:{lastElementChild:{remove(){}}},querySelector(){},querySelectorAll(){return []},showModal(){this.open=true},close(){this.open=false},setAttribute(){},removeAttribute(){}}
+ }
+ const context={lang,document:{getElementById:element,querySelector:element,documentElement:{},body:element('body'),createTreeWalker:()=>({nextNode:()=>false})},NodeFilter:{SHOW_TEXT:4},cloud:true,crypto,localStorage:{getItem:()=>null},window:{scrollTo(){}},scrollTo(){},persist(){},boot(){},locale:()=>lang,busy:false,supa:{rpc:async(_,v)=>({data:await ui(a,v.op,v.args)})}}
+ vm.createContext(context)
+ for(const name of ['icons.js','i18n.js','teams.js','app.js'])vm.runInContext(fs.readFileSync(name,'utf8'),context)
+ context.menu()
+ assert.ok(nodes.dialog.innerHTML.includes(lang==='ru'?'Команды':'Teams'))
+ context.go(12)
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.match(nodes.nav.innerHTML,/go\(12\)/)
+ assert.match(nodes.section.innerHTML,/team-panel/)
+ assert.equal(nodes.dialog.open,false)
+ context.go(0)
+ assert.ok(!nodes.section.innerHTML.includes('team-panel'))
+}
+console.log('PASS personal/team switch and sidebar/More wiring')
 await db.close()

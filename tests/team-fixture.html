@@ -1,0 +1,22 @@
+<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'">
+<link rel=stylesheet href="../style.css">
+<nav></nav><main><header><div id=title></div><label id=find></label><div id=tools></div></header><div id=notice></div><section></section></main><dialog></dialog>
+<script src="../icons.js"></script><script src="../i18n.js"></script>
+<script>
+let lang=new URLSearchParams(location.search).get('lang')||'ru',cloud=true,busy=false,mode='read'
+const locale=()=>lang==='ru'?'ru-RU':'en-US',persist=()=>{},boot=()=>{},language=()=>{lang=lang==='ru'?'en':'ru';render()}
+const supa={rpc:async(_,p)=>({data:({teams:[{label:'Синтетическая студия',owner:true,id:'studio'}],rights:{add:true,edit:true},members:[{id:'sample',display_name:'Тестовый сотрудник',email:'synthetic-only@example.org'}],list:[{id:'x',name:'VeryLongSyntheticCompanyName'.repeat(3),status:'Active',day:'2026-12-28'}],audit:[]})[p.op]})}
+</script><script src="../teams.js"></script><script src="../app.js"></script>
+<script>
+go(12)
+window.check=async()=>{
+ await Teams.run('open')
+ for(const op of ['open','enter:studio','tasks','members','newStaff','permissions','person:0','audit','list','record','link']){
+ await Teams.run(op)
+ const p=document.querySelector('#team-panel')
+ if(!p||p.querySelector('[role=alert]')||document.querySelector('dialog').open||p.scrollWidth>p.clientWidth+1||document.documentElement.scrollWidth>innerWidth+1)throw Error(op)
+ }
+ await Teams.run('members')
+}
+</script>

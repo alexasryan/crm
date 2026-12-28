@@ -14,9 +14,10 @@ const pages = [
   "Quotes",
   "Settings",
   "Deals",
+  "Teams",
 ];
 const glyphs =
-  "house users chart-no-axes-column building-2 mail calendar square-check chart-pie target tag settings layers".split(
+  "house users chart-no-axes-column building-2 mail calendar square-check chart-pie target tag settings layers users".split(
     " ",
   );
 const stages = [
@@ -275,6 +276,7 @@ const card = (html, c = "") => '<div class="card ' + c + '">' + html + "</div>",
   editBtn = (r, label, c = "item", attr = "") =>
     btn(label, "edit('" + r.type + "','" + r.id + "')", c, attr);
 function go(i) {
+  if(page===12) Teams.leave();
   page = i;
   filter = search = focusId = "";
   $("#q").value = "";
@@ -291,7 +293,7 @@ function toggle() {
 function menu() {
   dialog.innerHTML =
     "<h2 id=heading>Workspace</h2>" +
-    pages.map((p, i) => goBtn(icon(glyphs[i]) + p, i, "item")).join("");
+    [12, ...pages.map((_,i)=>i).filter(i=>i!==12)].map(i=>goBtn(icon(glyphs[i])+tr(pages[i]),i,"item")).join("");
   translate(dialog);
   dialog.showModal();
 }
@@ -304,6 +306,7 @@ $("#q").oninput = (e) => {
   render();
 };
 function find() {
+  if(page===12)return;
   $("#find").className = "open";
   $("#q").focus();
 }
@@ -335,8 +338,8 @@ function draw() {
     "<div class=pill>" +
     btn(icon("layers"), "go(0)", "primary", 'aria-label="Prism"') +
     "</div><div class=pill>" +
-    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11].map(navBtn).join("") +
-    btn(icon("ellipsis") + "More", "menu()", "mobile") +
+    [0, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11].map(navBtn).join("") +
+    btn(icon("ellipsis") + tr("More"), "menu()", "mobile") +
     "</div><div class=pill>" +
     navBtn(10) +
     btn(av("Alex Sky"), "go(10)", "", 'aria-label="Profile"') +
@@ -372,6 +375,14 @@ function draw() {
       tr("Personal") +
       "</small>";
     $("nav").lastElementChild.lastElementChild.remove();
+  }
+  document.body.classList.toggle('teams-page', page===12);
+  if(page===12){
+    $('#title').innerHTML='<h1>'+tr('Teams')+'</h1>';
+    main.innerHTML='<div class="team" id="team-panel"></div>';
+    if(cloud) Teams.mount();
+    else $('#team-panel').innerHTML=card('<h2>'+tr("Teams")+'</h2><p>'+(lang==='ru'?'Войдите, чтобы открыть свои команды или принять приглашение.':'Sign in to manage your teams or accept an invitation.')+'</p>'+btn(tr('Sign in'),'authForm()','primary')+goBtn(tr('Overview'),0));
+    return;
   }
   let t =
     page === 5 ? "Tasks" : types.includes(pages[page]) ? pages[page] : "Deals";
@@ -1034,7 +1045,6 @@ function settings() {
     "<div class=stack><h2>Prism · " +
       tr(cloud ? "Personal" : "Demo") +
       "</h2>" +
-      (cloud ? btn(lang==="ru"?"Команды":"Teams","Teams.run('open')","primary") : "") +
       "<small>"+(lang==="ru"?"Используйте тестовые данные до проверки резервных копий и доставки почты. Доступ к плагину Sites предоставляется отдельно. Приглашения передаются вручную.":"Use test data until backup and email delivery are verified. Sites plugin access is separate. Deliver invitations manually.")+"</small>" +
       (cloud
         ? btn(tr("Refresh"), "location.reload()")

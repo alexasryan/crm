@@ -37,8 +37,8 @@ function tool(name, properties = {}, required = [], write = false) {
     },
   });
 }
-tool("begin_pairing",{confirmed},["confirmed"],true);
-tools[0].description="Start linking this Sites identity after explicit request. Copy the public one-time reference to Prism Settings within five minutes. Never enter references from other people.";
+tool("begin_pairing",{confirmed,request_code:{type:'string',pattern:'^[0-9a-f]{32}$',description:'Optional one-use request from your own CRM. Pass it here if provided. Return confirmation_code to the same user.'}},["confirmed"],true);
+tools[0].description="Start linking this Sites identity after explicit request. If request_code was supplied, return confirmation_code for the Teams screen, otherwise return pairing_reference for Settings. Both expire in five minutes. Never enter references from other people.";
 tool("get_dashboard_summary");
 for (const n of ["contacts", "companies", "deals", "tasks", "calendar_events"])
   tool("list_" + n, { ...page, day });
@@ -162,7 +162,7 @@ export async function mcp(request, env, send = fetch) {
   if (!env.PRISM_PROOF || !env.PRISM_PUBLIC) return new Response(null, { status: 503 });
   try {
     const r = await send(
-      "https://jyxbgmkuhcsjviqtuxom.supabase.co/rest/v1/rpc/"+(args.team||t.name==="list_my_teams"?"prism_team_tool":"prism_tool"),
+      "https://jyxbgmkuhcsjviqtuxom.supabase.co/rest/v1/rpc/"+(t.name==="begin_pairing" && args.request_code ? "answer_link" : args.team||t.name==="list_my_teams"?"prism_team_tool":"prism_tool"),
       {
         method: "POST",
         redirect: "error",
