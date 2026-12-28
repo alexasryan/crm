@@ -221,9 +221,7 @@ async function logout() {
 function integration() {
   return (
     "<div class=stack><h2>ChatGPT · Sites MCP</h2><p>" +
-    tr(
-      "Requires a private plugin and matching verified email. No automatic transfer.",
-    ) +
+    pairText("Сначала выберите разрешения. Код действителен 5 минут. Не отправляйте его в чат.", "Choose access first. The code expires in 5 minutes. Never send it in chat.") +
     '</p><select aria-label="ChatGPT" onchange="changeMode(this.value)">' +
     ["off", "read", "write"]
       .map(
@@ -237,7 +235,7 @@ function integration() {
           "</option>",
       )
       .join("") +
-    "</select><h3>" +
+    "</select>" + pairPanel() + "<h3>" +
     tr("History") +
     "</h3>" +
     historyRows
@@ -312,3 +310,50 @@ supa?.auth.onAuthStateChange((event, session) => {
     location.replace(location.pathname);
   }
 });
+
+function pairText(ru,en){return lang==='ru'?ru:en}
+function pairPanel(){
+ if(mode==='off')return '';
+ queueMicrotask(()=>pairAction('status'));
+ return '<div class=stack id=pairbox><div role=status></div><div class=stack id=pairbuttons></div></div>';
+}
+async function pairAction(action){
+ const box=document.getElementById('pairbox');
+ if(!cloud||!box||box.inert)return;
+ if(action==='cancel'&&!confirm(pairText('Отменить код и отключить привязку?','Cancel code and unlink?')))return;
+ const label=box.querySelector('[role=status]'),controls=box.querySelector('#pairbuttons');
+ box.inert=true;controls.replaceChildren();label.textContent=tr('Loading…');
+ const add=(text,callback)=>{const button=document.createElement('button');button.type='button';button.textContent=text;button.onclick=callback;controls.append(button)};
+ let code='',fingerprint=null;
+ try{
+ if(action==='issue'){
+  code=Array.from(crypto.getRandomValues(new Uint8Array(20)),x=>'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[x&31]).join('');
+  fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code))),x=>x.toString(16).padStart(2,'0')).join('');
+ }
+ const {data,error}=await supa.rpc('prism_pair',{action,fingerprint});
+ if(!box.isConnected)return;
+ if(error)throw error;
+ label.textContent=({
+ linked:pairText('ChatGPT подключён','ChatGPT linked'),
+ pending:pairText('Ожидается привязка','Waiting for connection'),
+ none:pairText('Привязки нет','Not linked'),
+ slow:pairText('Подождите 30 секунд','Wait 30 seconds')
+ })[data];
+ if(code&&data==='pending'){
+  const field=document.createElement('input');
+  field.readOnly=true;field.value=code;field.autocomplete='off';
+  field.setAttribute('aria-label',pairText('Код привязки','Pairing code'));
+  field.onclick=()=>field.select();
+  controls.append(field);
+  add(pairText('Скопировать код','Copy code'),async()=>{try{await navigator.clipboard.writeText(field.value);label.textContent=pairText('Скопировано','Copied')}catch{field.select()}});
+  setTimeout(()=>{field.value='';if(field.isConnected)pairAction('status')},300000)
+ }
+ if(data==='pending'){
+ const a=document.createElement('a');a.href='https://prism-crm-7g42.warmmacaron4.chatgpt.site/link';a.target='_blank';a.rel='noopener noreferrer';a.style.color='inherit';a.textContent=pairText('Открыть приватную страницу ChatGPT','Open private ChatGPT linking page');controls.append(a);
+ }
+ if(data!=='linked')add(pairText('Получить новый код','Get new code'),()=>pairAction('issue'));
+ if(data!=='none')add(data==='linked'?pairText('Отключить привязку','Unlink'):pairText('Отменить код','Cancel code'),()=>pairAction('cancel'));
+ }catch{label.textContent=pairText('Не удалось проверить привязку','Link status unavailable')}
+ finally{box.inert=false;add(pairText('Проверить статус','Check status'),()=>pairAction('status'))}
+}
+window.addEventListener('pageshow',()=>{if(document.getElementById('pairbox'))pairAction('status')});

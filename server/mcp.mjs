@@ -113,8 +113,8 @@ function valid(schema, args) {
 }
 export async function mcp(request, env, send = fetch) {
   if (request.method !== "POST") return new Response(null, { status: 405 });
-  const mail = request.headers.get("oai-authenticated-user-email");
-  if (!mail || !request.headers.get("oai-authenticated-user-id"))
+  const subject = request.headers.get("oai-authenticated-user-id");
+  if (!subject || subject.length > 256)
     return new Response(null, { status: 401 });
   const q = await request.json().catch(() => null);
   if (!q || q.jsonrpc !== "2.0") return new Response(null, { status: 400 });
@@ -160,7 +160,7 @@ export async function mcp(request, env, send = fetch) {
           "x-prism-proof": env.PRISM_PROOF,
           "content-type": "application/json",
         },
-        body: JSON.stringify({ mail, op: t.name, args }),
+        body: JSON.stringify({ subject, op: t.name, args }),
       },
     );
     if ([401, 403].includes(r.status))
@@ -180,4 +180,52 @@ export async function mcp(request, env, send = fetch) {
       ],
     });
   }
+}
+
+const privateOrigin='https://prism-crm-7g42.warmmacaron4.chatgpt.site';
+export async function pairPage(request,env,send=fetch) {
+ const subject=request.headers.get('oai-authenticated-user-id');
+ const url=new URL(request.url);
+ const headers={'cache-control':'private, no-store','referrer-policy':'no-referrer','x-frame-options':'DENY','x-content-type-options':'nosniff'};
+ const reject=status=>new Response(null,{status,headers});
+ if(!subject||subject.length>256)return reject(401);
+ if(url.origin!==privateOrigin||url.search||url.pathname!=='/link')return reject(403);
+ if(request.method==='GET'){
+  const nonce=crypto.randomUUID().replaceAll('-','');
+  headers['content-type']='text/html; charset=utf-8';
+  headers['content-security-policy']="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+  return new Response(`<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Prism · ChatGPT</title>
+<style>body{background:linear-gradient(135deg,#e0eaff,#ffe9cf,#efd9ff);color:#181c30;font:16px/1.45 system-ui;min-height:100svh;display:grid;place-items:center;margin:0}main{margin:16px;padding:24px;max-width:390px;background:#ffffffad;border-radius:24px;box-shadow:0 15px 50px #28355f15}input,button,a{box-sizing:border-box;width:100%;padding:14px;display:block;border:1px solid white;border-radius:14px;font:inherit;margin-top:12px}button{background:#242438;color:white}a{color:#353462;text-align:center}</style>
+<main><b>PRISM CRM · CHATGPT</b><h2>Связать аккаунты</h2>
+<p>Введите только свой код из настроек CRM. Текущий аккаунт ChatGPT получит выбранный в CRM доступ. Не передавайте код в чат.</p>
+<form autocomplete=off><label>Одноразовый код<input required autocomplete=off autocapitalize=characters spellcheck=false maxlength=32 type=text></label>
+<button type=submit>Подключить ChatGPT</button></form><p role=status></p>
+<a href="https://alexasryan.github.io/crm/" rel=noreferrer>Вернуться в CRM</a></main>
+<script nonce="${nonce}">
+const form=document.querySelector('form'), input=form.querySelector('input'),statusText=document.querySelector('[role=status]');
+form.onsubmit=async e=>{
+ e.preventDefault();const code=input.value;input.value='';form.inert=true;
+ try {
+ const res=await fetch('/link',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})});
+ if(res.ok){form.hidden=true;statusText.textContent='Подключено. Теперь можно запросить сводку в ChatGPT.'}
+ else statusText.textContent=res.status===429?'Лимит попыток. Повторите через 10 минут с новым кодом.':'Код недействителен или истёк. Проверьте статус в CRM.';
+ }catch{statusText.textContent='Проверьте подключение и статус в CRM.'}finally{form.inert=false}
+};
+</script></html>`,{headers})
+ }
+ if(request.method!=='POST')return reject(405);
+ if(request.headers.get('origin')!==privateOrigin||!env.PRISM_PROOF||
+ request.headers.get('content-type')?.split(';')[0]!=='application/json'||
+ Number(request.headers.get('content-length'))>256)return reject(403);
+ try{
+ const data=await request.json();
+ if(!data||typeof data.code!=='string'||Object.keys(data).length!==1)return reject(400);
+ const compact=data.code.toUpperCase().replace(/[\s-]/g,'');
+ if(!/^[A-Z2-7]{20}$/.test(compact))return reject(400);
+ const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(compact))),x=>x.toString(16).padStart(2,'0')).join('');
+ const res=await send('https://jyxbgmkuhcsjviqtuxom.supabase.co/rest/v1/rpc/prism_redeem',{method:'POST',redirect:'error',headers:{apikey:env.PRISM_PUBLIC,'x-prism-proof':env.PRISM_PROOF,'content-type':'application/json'},body:JSON.stringify({subject,fingerprint})});
+ if(!res.ok)return reject(403);
+ const result=await res.json();
+ return reject(result==='linked'?204:result==='slow'?429:403)
+ }catch{return reject(400)}
 }
