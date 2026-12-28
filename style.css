@@ -726,3 +726,10 @@ strong {
     overflow-wrap: anywhere;
   }
 }
+
+dialog.team{width:min(540px,96vw);max-height:90dvh;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain}
+.team button{white-space:normal;overflow-wrap:anywhere;min-height:44px}
+.team .teamnav{flex-wrap:wrap}
+.team label.row input[type=checkbox]{width:21px;height:21px;flex:none}
+.team form{border-top:1px solid var(--line);padding-top:12px}
+@media(max-width:540px){dialog.team{width:100%;padding:16px 14px calc(16px + env(safe-area-inset-bottom))}.team input,.team select,.team textarea{font-size:16px}.team .teamnav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}

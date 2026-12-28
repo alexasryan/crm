@@ -107,7 +107,7 @@ assert.equal(
 );
 assert.equal(
   (await (await mcp(request("tools/list"), env)).json()).result.tools.length,
-  15,
+  18,
 );
 assert.ok(
   (
@@ -151,4 +151,119 @@ await consent('write')
 await assert.rejects(call('sites:a','list_tasks'))
 await assert.rejects(confirmCode(a,two))
 console.log('PASS expiry, supersession, replay, distinct email, revoke + re-enable')
+const ui=async (person,op,args={})=>{
+ await run("set role authenticated; set request.uid='"+person+"'")
+ try{return (await db.query("select team_ui($1,$2) v",[op,args])).rows[0].v}
+ finally{await run('set role anon')}
+}
+const bot=async (subject,op,args={})=>(await db.query('select prism_team_tool($1,$2,$3) v',[subject,op,args])).rows[0].v
+const {team}=await ui(a,'create',{label:'Studio'})
+const owner=(op,args={})=>ui(a,op,{team,...args}), staff=(op,args={})=>ui(b,op,{team,...args})
+const {code}=await owner('invite',{email:'b@example.org'})
+await assert.rejects(ui(a,'accept',{code}))
+await ui(b,'accept',{code})
+await assert.rejects(ui(b,'accept',{code}))
+await assert.rejects(staff('grant',{person:b,kind:'Contacts',scope:'all'}))
+await assert.rejects(staff('members'))
+await assert.rejects(staff('audit'))
+await assert.rejects(run('select * from prism.items'))
+await run('set role authenticated')
+await assert.rejects(run('select * from prism.items'))
+await assert.rejects(run("select prism.team_call(null,false,'teams','{}')"))
+await run('set role anon')
+await assert.rejects(run("select team_ui('teams','{}')"))
+await confirmCode(a,await begin('sites:a'))
+await assert.rejects(bot('sites:forged','list_contacts',{team}))
+const second=(await ui(b,'create',{label:'Other'})).team
+await assert.rejects(ui(a,'list',{team:second,kind:'Contacts'}))
+assert.equal((await owner('list',{kind:'Contacts'})).length,0)
+for(const [kind,method] of Object.entries({Contacts:'list_contacts',Companies:'list_companies',Deals:'list_deals',Tasks:'list_tasks'})){
+ const grant=opts=>owner('grant',{person:b,kind,...opts})
+ const {id}=await owner('add',{kind,name:'Restricted'})
+ await assert.rejects(staff('list',{kind}))
+ await assert.rejects(bot('sites:b',method,{team}))
+ await grant({scope:'own',add:true})
+ let mine=await staff('add',{kind,name:'Own'})
+ assert.equal((await staff('list',{kind})).length,1)
+ await assert.rejects(staff('edit',{kind,id:mine.id,name:'Blocked',rev:1}))
+ await assert.rejects(bot('sites:b',method,{team}))
+ await owner('assign',{id,kind,person:b,rev:1})
+ await grant({scope:'assigned',edit:true,mcp:true})
+ assert.equal((await bot('sites:b',method,{team})).length,2)
+ await assert.rejects(bot('sites:b','team_edit_record',{team,kind,id,name:'Denied',confirmed:true,rev:2}))
+ await staff('edit',{kind,id,name:'OK',rev:2})
+ await assert.rejects(staff('edit',{kind,id,name:'Replay',rev:2}))
+ await assert.rejects(staff('delete',{kind,id,rev:3}))
+ await grant({scope:'all',delete:true,edit:true,add:true,mcp:true})
+ await owner('add',{kind,name:'Unassigned'})
+ assert.equal((await staff('list',{kind})).length,3)
+ await staff('delete',{kind,id:mine.id,rev:1})
+}
+await run("set request.uid='"+b+"'")
+await consent('write')
+for(const op of ['create_contact','create_task','create_deal','team_create_company']){
+ await assert.rejects(bot('sites:b',op,{team,name:'Denied'}))
+ await bot('sites:b',op,{team,name:'Synthetic',confirmed:true})
+}
+for(const op of ['get_dashboard_summary','list_calendar_events','search_contacts','search_deals','get_contact','get_deal','list_my_teams'])await bot('sites:b',op,{team})
+const deal=(await bot('sites:b','search_deals',{team,query:'Synthetic'}))[0]
+await bot('sites:b','update_deal_stage',{team,id:deal.id,rev:deal.rev,stage:'Proposal',confirmed:true})
+await bot('sites:b','team_edit_record',{team,id:deal.id,kind:'Deals',rev:deal.rev+1,name:'Changed',confirmed:true})
+await assert.rejects(bot('sites:b','delete',{team,id:deal.id,confirmed:true}))
+await consent('off')
+await assert.rejects(bot('sites:b','list_deals',{team}))
+await consent('write')
+await assert.rejects(bot('sites:b','list_deals',{team}))
+await confirmCode(b,await begin('sites:b'))
+await owner('revoke',{person:b})
+await assert.rejects(staff('list',{kind:'Deals'}))
+await assert.rejects(bot('sites:b','list_deals',{team}))
+assert.ok((await owner('audit')).some(x=>x.action==='revoke'))
+await ui(b,'accept',await owner('invite',{email:'b@example.org'}))
+await assert.rejects(staff('list',{kind:'Deals'}))
+assert.equal((await call('sites:a','list_contacts')).rows[0].value.length,1)
+console.log('PASS teams, grants, assignment, isolation, MCP, revocation, rejoin, personal regression')
+// Check the worker routing and the rendering controller against the same isolated DB.
+let routed=false
+const transport=async (url,options)=>{
+ assert.ok(url.endsWith('/prism_team_tool'))
+ const {mail,op,args}=JSON.parse(options.body)
+ routed=true
+ return Response.json(await bot(mail,op,args))
+}
+assert.equal((await mcp(request('tools/call','list_contacts',{team}),env,transport)).status,200)
+assert.equal(routed,true)
+await assert.rejects(bot('sites:b','team_edit_record',{team,kind:'Contacts',rev:1,id:r,name:'blocked',confirmed:true}))
+const oldCode=await owner('invite',{email:'c@example.org'})
+await owner('cancel',{email:'c@example.org'})
+assert.equal((await rows("select count(*)::int n from public.profiles").catch(()=>[])).length,0)
+await run('reset role')
+assert.equal((await rows("select count(*)::int n from prism.invites where not used"))[0].n,0)
+await run('set role anon')
+import vm from 'node:vm'
+const teamSource=fs.readFileSync('teams.js','utf8')
+for(const lang of ['en','ru']){
+ let dialog={classList:{add(){}},querySelector(){},addEventListener(){},showModal(){this.open=true}}
+ const ctx={lang,cloud:true,busy:false,now:'2026-12-28',locale:()=>lang,tr:x=>x,esc:x=>String(x).replaceAll('<','&lt;'),confirm:()=>true,dialog,FormData:class {constructor(obj){return Object.entries(obj)}},supa:{rpc:async(name,{op,args})=>{assert.equal(name,'team_ui');return {data:await ui(a,op,args)}}}}
+ vm.runInNewContext(teamSource+';this.dispatch=Teams.run',ctx)
+ await ctx.dispatch('open')
+ assert.match(dialog.innerHTML,/Studio/)
+ await ctx.dispatch('enter:'+team)
+ assert.match(dialog.innerHTML,/Unassigned/)
+ await ctx.dispatch('members')
+ assert.match(dialog.innerHTML,/b@example.org/)
+ await ctx.dispatch('person:0')
+ assert.equal((dialog.innerHTML.match(/type=checkbox/g)||[]).length,16)
+ await ctx.dispatch('audit')
+ assert.match(dialog.innerHTML,/CRM/)
+ await ctx.dispatch('list')
+ await ctx.dispatch('record')
+ assert.match(dialog.innerHTML,/name="name"/)
+ await ctx.dispatch('add',{name:'<script>synthetic</script>',day:'2026-12-28'})
+ assert.match(dialog.innerHTML,/&lt;script>/)
+ assert.ok(!dialog.innerHTML.includes('<script>'))
+ await ctx.dispatch('filter',{kind:'Companies',query:''})
+ assert.match(dialog.innerHTML,/Unassigned/)
+}
+console.log('PASS worker route + RU/EN controller with synthetic Postgres')
 await db.close()

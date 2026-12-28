@@ -1034,6 +1034,8 @@ function settings() {
     "<div class=stack><h2>Prism · " +
       tr(cloud ? "Personal" : "Demo") +
       "</h2>" +
+      (cloud ? btn(lang==="ru"?"Команды":"Teams","Teams.run('open')","primary") : "") +
+      "<small>"+(lang==="ru"?"Используйте тестовые данные до проверки резервных копий и доставки почты. Доступ к плагину Sites предоставляется отдельно. Приглашения передаются вручную.":"Use test data until backup and email delivery are verified. Sites plugin access is separate. Deliver invitations manually.")+"</small>" +
       (cloud
         ? btn(tr("Refresh"), "location.reload()")
         : "<p>Local demo only. Use synthetic records.</p>") +

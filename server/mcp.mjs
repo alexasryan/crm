@@ -84,6 +84,15 @@ tool(
   ["id", "stage", "confirmed"],
   true,
 );
+const rev={type:'integer',minimum:1,maximum:2147483647}
+for(const t of tools)if(t.name!=='begin_pairing'){
+ t.inputSchema.properties.team={...id,description:'Only for explicitly selected team UUID. Omit for personal workspace.'}
+ t.description+=' Never infer a team. Specify team only on explicit request. Team updates require current rev.'
+ if(t.name==='update_deal_stage')t.inputSchema.properties.rev=rev
+}
+tool('list_my_teams')
+tool('team_create_company',{team:id,name,confirmed},['team','name','confirmed'],true)
+tool('team_edit_record',{team:id,id,rev,name,kind:{type:'string',enum:['Contacts','Companies','Deals','Tasks']},day,amount:{type:'integer',minimum:0,maximum:999999999},confirmed},['team','id','rev','name','kind','confirmed'],true)
 function valid(schema, args) {
   if (
     !args ||
@@ -153,7 +162,7 @@ export async function mcp(request, env, send = fetch) {
   if (!env.PRISM_PROOF || !env.PRISM_PUBLIC) return new Response(null, { status: 503 });
   try {
     const r = await send(
-      "https://jyxbgmkuhcsjviqtuxom.supabase.co/rest/v1/rpc/prism_tool",
+      "https://jyxbgmkuhcsjviqtuxom.supabase.co/rest/v1/rpc/"+(args.team||t.name==="list_my_teams"?"prism_team_tool":"prism_tool"),
       {
         method: "POST",
         redirect: "error",

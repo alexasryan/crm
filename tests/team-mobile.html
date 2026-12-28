@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><title>Prism team fixtures</title>
+<pre id="out"></pre><main></main>
+<script>
+const output=document.getElementById("out")
+for(const width of [375,393,768,1440])for(const lang of ['en','ru']){
+ const f=document.createElement('iframe');f.width=width;f.height=820
+ f.srcdoc=`<!doctype html><meta http-equiv="Content-Security-Policy" content="connect-src 'none'"><meta name=viewport content="width=device-width,initial-scale=1"><link rel=stylesheet href="../style.css"><dialog></dialog><script src="../teams.js"><\/script><script>
+ const dialog=document.querySelector("dialog"),cloud=true,busy=false,lang='${lang}',now="2026-12-28",locale=()=>lang,esc=x=>String(x).replaceAll('<','&lt;'),tr=x=>lang==='ru'?({Contacts:'Контакты',Companies:'Компании',Deals:'Сделки',Tasks:'Задачи',Save:'Сохранить'}[x]||x):x
+ const supa={rpc:async(_,p)=>({data:({teams:[{label:'Искусственная команда для проверки',owner:true,id:'studio'}],rights:{add:true,edit:true},members:[{id:'sample',email:'synthetic-only@example.org'}],list:[{name:'VeryLongSyntheticCompanyName'.repeat(3),status:'Active',day:now}],audit:[]})[p.op]})}
+ window.testRun=async()=>{
+   for(const op of ['open','enter:studio','members','person:0','list','record']){
+    await Teams.run(op)
+    if(!dialog.open||dialog.querySelector('[role=alert]')||dialog.scrollWidth>dialog.clientWidth+1||document.documentElement.scrollWidth>innerWidth+1)throw Error(op)
+   }
+ }
+ <\/script>`
+ f.onload=async()=>{try{await f.contentWindow.testRun();output.textContent+=lang+' '+width+' PASS\\n'}catch(e){output.textContent+=lang+' '+width+' FAIL '+e+'\\n'}}
+ document.querySelector('main').append(f)
+}
+</script>
