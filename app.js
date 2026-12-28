@@ -1,103 +1,1134 @@
-const $=s=>document.querySelector(s), dialog=$('dialog'), main=$('section')
-const pages=['Overview','Contacts','Pipeline','Companies','Inbox','Calendar','Tasks','Reports','Forecast','Quotes','Settings','Deals']
-const glyphs='house users chart-no-axes-column building-2 mail calendar square-check chart-pie target tag settings layers'.split(' ')
-const stages=['Lead','Qualified','Proposal','Negotiation','Closed won','Lost'], prob=[15,35,60,80,100,0]
-const types=['Contacts','Companies','Deals','Tasks','Quotes','Inbox'], states={Contacts:['Lead','Customer','Qualified','At risk'],Companies:['Prospect','Client','Partner'],Deals:stages,Tasks:['Open','Done'],Quotes:['Draft','Accepted','Declined'],Inbox:['Unread','Read']}
-const today=new Date(),date=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'),now=date(today),month=now.slice(0,7)
-const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
-const money=n=>'$'+Math.round(n).toLocaleString('en-US'),short=n=>n>=1e6?'$'+(n/1e6).toFixed(2)+'M':n>=10000?'$'+ +(n/1000).toFixed(1)+'K':money(n)
-const uid=()=>crypto.randomUUID(),key='prism.demo.1',icon=n=>icons[n],av=n=>'<span class=avatar>'+esc(n.split(' ').map(v=>v[0]).join('').slice(0,2))+'</span>'
-function seed(){
-const db={goal:600000,dark:false,rows:[]}
-function add(type,name,s,company='',amount=0,contact='',day=now,note='',time='12:00'){
-const id=uid();db.rows.push({id,type,name,status:states[type][s],company,amount,contact,day,note,time});return id}
-const co='Northwind|Atlas Field|Lumen Health|Orchid Studio|Solace|Bluepeak|Helix Bio|Kitepay|Verdant Foods|Piloz|Monarch|Cloudline'.split('|').map((n,i)=>add('Companies',n,i%3))
-const people='Elena Novak|Daniel Reyes|Amara Okafor|Karim Haddad|Sofia Marino|Peter Lund|Arjun Mehta|Noah Ferreira|Clara Weiss|Diego Alvarez|Lina Park|Jo Chen'.split('|')
-const ids=people.map((n,i)=>add('Contacts',n,i%4,co[i],0,'',now,n.split(' ')[0].toLowerCase()+'@example.com'))
-const names='Agency API pilot|Bluepeak expansion|Lumen Health rollout|Northwind renewal|Supply chain suite|Studio workspace|Analytics add-on|120 seats|Team plan · 45 seats|2 clinics pilot|POS integration|Partner license|Cloud migration|Research seats|Regional launch|Platform upgrade'.split('|')
-names.forEach((n,i)=>{let j=[4,5,2,0,8,3,6,1,7,9,10,11,0,6,3,5][i];add('Deals',n,i%4,co[j],[9800,18200,36500,48000,7500,12400,14800,29900,12000,8100,21000,16700,85000,26100,54000,70500][i],ids[j],date(new Date(today.getFullYear(),today.getMonth(),today.getDate()+i*5)),'Confirm scope and schedule the next review.')})
-;[62000,71000,59000,82000,75000,91000,74000,86500,79000,151000,158000,173400].forEach((a,i)=>{for(let k=0;k<4;k++){let j=(i+k)%12;add('Deals',['Enterprise license','Agency plan','Starter plan','Support'][k],4,co[j],a/4,ids[j],date(new Date(today.getFullYear(),today.getMonth()-11+i,Math.min(1+k*7,i===11?today.getDate():28))))}})
-for(let i=0;i<19;i++)add('Deals','Archived pilot '+(i+1),5,co[i%12],12000,ids[i%12],date(new Date(today.getFullYear(),today.getMonth()-i%12,1)))
-;['Demo · Lumen Health','Call · Atlas Field','Northwind renewal','Pipeline review'].forEach((n,i)=>add('Tasks',n,0,co[[2,1,0,3][i]],0,ids[[2,1,0,3][i]],now,'',['11:30','14:00','15:30','17:00'][i]))
-people.slice(0,5).forEach((n,i)=>{add('Inbox',n,i%2,co[i],0,ids[i],now,['Can we review the renewal this afternoon?','Please share the updated timeline.','The team confirmed the pilot. Can we add 12 seats?','Thank you for the demo!','Could you prepare a quote for 50 users?'][i]);add('Quotes','Q-10'+i,i%3,co[i],(i+2)*3100,ids[i])})
-return db}
-let db=JSON.parse(localStorage.getItem(key)||'null')||seed(),page=0,search='',filter='',focusId='',stage=0,day=now
-const save=()=>localStorage.setItem(key,JSON.stringify(db)),all=t=>db.rows.filter(r=>r.type===t),get=id=>db.rows.find(r=>r.id===id),nameOf=id=>get(id)?.name||'',sum=a=>a.reduce((s,r)=>s+r.amount,0),weighted=a=>a.reduce((s,r)=>s+r.amount*prob[stages.indexOf(r.status)]/100,0)
-const btn=(label,action,c='',attr='')=>'<button class="'+c+'" onclick="'+action+'" '+attr+'>'+label+'</button>',goBtn=(label,i,c='')=>btn(label,'go('+i+')',c),navBtn=i=>btn(icon(glyphs[i])+'<span class=mobile>'+pages[i]+'</span>','go('+i+')',(page===i?'selected ':'')+([0,1,2,4,6].includes(i)?'':'desktop'),'title="'+pages[i]+'" aria-label="'+pages[i]+'"')
-const card=(html,c='')=>'<div class="card '+c+'">'+html+'</div>',row=(...parts)=>'<div class="row spread">'+parts.join('')+'</div>',tag=n=>'<span class=badge>'+esc(n)+'</span>',empty='<p class=sub>No records</p>',track=p=>'<div class=track><div style="width:'+Math.min(100,p)+'%"></div></div>',editBtn=(r,label,c='item',attr='')=>btn(label,"edit('"+r.type+"','"+r.id+"')",c,attr)
-function go(i){page=i;filter=search=focusId='';$('#q').value='';$('#find').className='';dialog.close();render();scrollTo(0,0)}
-function toggle(){db.dark=!db.dark;save();render()}
-function menu(){dialog.innerHTML='<h2 id=heading>Workspace · Demo</h2>'+pages.map((p,i)=>goBtn(icon(glyphs[i])+p,i,'item')).join('');dialog.showModal()}
-$('#find').innerHTML=icon('search')+'<input id=q type=search placeholder="Search records…" aria-label="Search records"><small>⌘K</small>'
-$('#q').oninput=e=>{search=e.target.value.trim().toLowerCase();focusId='';render()}
-function find(){ $('#find').className='open';$('#q').focus()}
-onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!dialog.open){e.preventDefault();find()}}
-const match=r=>[r.name,r.status,nameOf(r.company),nameOf(r.contact),r.note].join(' ').toLowerCase().includes(search)
-function render(){
-document.body.className=db.dark?'dark':''
-$('nav').innerHTML='<div class=pill>'+btn(icon('layers'),'go(0)','primary','aria-label="Prism"')+'</div><div class=pill>'+[0,1,2,3,4,5,6,7,8,9,11].map(navBtn).join('')+btn(icon('ellipsis')+'More','menu()','mobile')+'</div><div class=pill>'+navBtn(10)+btn(av('Alex Sky'),'go(10)','','aria-label="Profile"')+'</div>'
-$('#title').innerHTML='<small class=mobile>Prism · DEMO</small><h1>'+(page===0?'<span class=desktop>Good '+(today.getHours()<12?'morning':today.getHours()<18?'afternoon':'evening')+', Alex</span><span class=mobile>Overview</span>':pages[page])+'</h1> <small class=desktop> &nbsp; Prism CRM · DEMO</small>'
-$('#tools').innerHTML=btn(icon('search'),'find()','mobile','aria-label="Search"')+btn(icon(db.dark?'sun':'moon'),'toggle()','','aria-label="Switch theme"')+goBtn(av('Alex Sky')+' Alex Sky',10,'desktop')
-let t=page===5?'Tasks':types.includes(pages[page])?pages[page]:'Deals'
-const tabs=arr=>'<div class=tabs>'+arr.map(i=>goBtn(i===2?'Board':i===11?'List':pages[i],i,page===i?'selected':'')).join('')+'</div>'
-const controls=page===0||page===7?tabs([0,7,8]):[2,11,8].includes(page)?tabs([2,11,8]):page===10?'<b>Local workspace</b>':'<b>'+all(t).length+' '+t.toLowerCase()+'</b>'
-const select=types.includes(pages[page])&&page!==4?'<select aria-label="Filter by status" onchange="filter=this.value;focusId=\'\';render()"><option value="">All statuses</option>'+options(states[t],filter)+'</select>':''
-main.innerHTML='<div class=actions>'+controls+select+(page===10?'':btn(icon('download')+' Export','exportData()','desktop')+btn(icon('plus')+' New '+({Companies:'company',Inbox:'draft'}[t]||t.slice(0,-1).toLowerCase()),"edit('"+t+"')",'primary'))+'</div>'+(search&&!types.includes(pages[page])&&page!==2?list('',db.rows.filter(match)):page===0?dashboard():page===7?reports():page===2?board():page===8?forecast():page===10?settings():page===5?calendar():list(t,all(t).filter(r=>match(r)&&(!filter||r.status===filter))))
+const $ = (s) => document.querySelector(s),
+  dialog = $("dialog"),
+  main = $("section");
+const pages = [
+  "Overview",
+  "Contacts",
+  "Pipeline",
+  "Companies",
+  "Inbox",
+  "Calendar",
+  "Tasks",
+  "Reports",
+  "Forecast",
+  "Quotes",
+  "Settings",
+  "Deals",
+];
+const glyphs =
+  "house users chart-no-axes-column building-2 mail calendar square-check chart-pie target tag settings layers".split(
+    " ",
+  );
+const stages = [
+    "Lead",
+    "Qualified",
+    "Proposal",
+    "Negotiation",
+    "Closed won",
+    "Lost",
+  ],
+  prob = [15, 35, 60, 80, 100, 0];
+const types = ["Contacts", "Companies", "Deals", "Tasks", "Quotes", "Inbox"],
+  states = {
+    Contacts: ["Lead", "Customer", "Qualified", "At risk"],
+    Companies: ["Prospect", "Client", "Partner"],
+    Deals: stages,
+    Tasks: ["Open", "Done"],
+    Quotes: ["Draft", "Accepted", "Declined"],
+    Inbox: ["Unread", "Read"],
+  };
+const today = new Date(),
+  date = (d) =>
+    [
+      d.getFullYear(),
+      String(d.getMonth() + 1).padStart(2, "0"),
+      String(d.getDate()).padStart(2, "0"),
+    ].join("-"),
+  now = date(today),
+  month = now.slice(0, 7);
+const esc = (x) =>
+  String(x ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+const money = (n) =>
+    new Intl.NumberFormat(locale(), {
+      style: "currency",
+      currency: "USD",
+      maximumFractionDigits: 0,
+    }).format(n),
+  short = (n) =>
+    n < 10000
+      ? money(n)
+      : new Intl.NumberFormat(locale(), {
+          style: "currency",
+          currency: "USD",
+          notation: "compact",
+          maximumFractionDigits: 1,
+        }).format(n);
+const uid = () => crypto.randomUUID(),
+  key = "prism.demo.1",
+  icon = (n) => icons[n],
+  av = (n) =>
+    "<span class=avatar>" +
+    esc(
+      n
+        .split(" ")
+        .map((v) => v[0])
+        .join("")
+        .slice(0, 2),
+    ) +
+    "</span>";
+function seed() {
+  const db = { goal: 600000, dark: false, rows: [] };
+  function add(
+    type,
+    name,
+    s,
+    company = "",
+    amount = 0,
+    contact = "",
+    day = now,
+    note = "",
+    time = "12:00",
+  ) {
+    const id = uid();
+    db.rows.push({
+      id,
+      type,
+      name,
+      status: states[type][s],
+      company,
+      amount,
+      contact,
+      day,
+      note,
+      time,
+    });
+    return id;
+  }
+  const co =
+    "Northwind|Atlas Field|Lumen Health|Orchid Studio|Solace|Bluepeak|Helix Bio|Kitepay|Verdant Foods|Piloz|Monarch|Cloudline"
+      .split("|")
+      .map((n, i) => add("Companies", n, i % 3));
+  const people =
+    "Elena Novak|Daniel Reyes|Amara Okafor|Karim Haddad|Sofia Marino|Peter Lund|Arjun Mehta|Noah Ferreira|Clara Weiss|Diego Alvarez|Lina Park|Jo Chen".split(
+      "|",
+    );
+  const ids = people.map((n, i) =>
+    add(
+      "Contacts",
+      n,
+      i % 4,
+      co[i],
+      0,
+      "",
+      now,
+      n.split(" ")[0].toLowerCase() + "@example.com",
+    ),
+  );
+  const names =
+    "Agency API pilot|Bluepeak expansion|Lumen Health rollout|Northwind renewal|Supply chain suite|Studio workspace|Analytics add-on|120 seats|Team plan · 45 seats|2 clinics pilot|POS integration|Partner license|Cloud migration|Research seats|Regional launch|Platform upgrade".split(
+      "|",
+    );
+  names.forEach((n, i) => {
+    let j = [4, 5, 2, 0, 8, 3, 6, 1, 7, 9, 10, 11, 0, 6, 3, 5][i];
+    add(
+      "Deals",
+      n,
+      i % 4,
+      co[j],
+      [
+        9800, 18200, 36500, 48000, 7500, 12400, 14800, 29900, 12000, 8100,
+        21000, 16700, 85000, 26100, 54000, 70500,
+      ][i],
+      ids[j],
+      date(
+        new Date(
+          today.getFullYear(),
+          today.getMonth(),
+          today.getDate() + i * 5,
+        ),
+      ),
+      "Confirm scope and schedule the next review.",
+    );
+  });
+  [
+    62000, 71000, 59000, 82000, 75000, 91000, 74000, 86500, 79000, 151000,
+    158000, 173400,
+  ].forEach((a, i) => {
+    for (let k = 0; k < 4; k++) {
+      let j = (i + k) % 12;
+      add(
+        "Deals",
+        ["Enterprise license", "Agency plan", "Starter plan", "Support"][k],
+        4,
+        co[j],
+        a / 4,
+        ids[j],
+        date(
+          new Date(
+            today.getFullYear(),
+            today.getMonth() - 11 + i,
+            Math.min(1 + k * 7, i === 11 ? today.getDate() : 28),
+          ),
+        ),
+      );
+    }
+  });
+  for (let i = 0; i < 19; i++)
+    add(
+      "Deals",
+      "Archived pilot " + (i + 1),
+      5,
+      co[i % 12],
+      12000,
+      ids[i % 12],
+      date(new Date(today.getFullYear(), today.getMonth() - (i % 12), 1)),
+    );
+  [
+    "Demo · Lumen Health",
+    "Call · Atlas Field",
+    "Northwind renewal",
+    "Pipeline review",
+  ].forEach((n, i) =>
+    add(
+      "Tasks",
+      n,
+      0,
+      co[[2, 1, 0, 3][i]],
+      0,
+      ids[[2, 1, 0, 3][i]],
+      now,
+      "",
+      ["11:30", "14:00", "15:30", "17:00"][i],
+    ),
+  );
+  people.slice(0, 5).forEach((n, i) => {
+    add(
+      "Inbox",
+      n,
+      i % 2,
+      co[i],
+      0,
+      ids[i],
+      now,
+      [
+        "Can we review the renewal this afternoon?",
+        "Please share the updated timeline.",
+        "The team confirmed the pilot. Can we add 12 seats?",
+        "Thank you for the demo!",
+        "Could you prepare a quote for 50 users?",
+      ][i],
+    );
+    add("Quotes", "Q-10" + i, i % 3, co[i], (i + 2) * 3100, ids[i]);
+  });
+  return db;
 }
-const options=(a,v)=>a.map(n=>'<option '+(n===v?'selected':'')+'>'+n+'</option>').join('')
-function trend(data,mini=false){let max=Math.max(1,...data);return '<div class="trend '+(mini?'mini':'')+'">'+data.map(n=>'<i title="'+esc(n)+'" style="--h:'+(7+85*n/max)+'%"></i>').join('')+'</div>'}
-function metric(i,n,v,a){return card('<div class=row><span class=ico>'+icon(i)+'</span>'+n+'</div>'+row('<strong>'+v+'</strong>',trend(a,true)),'metric')}
-const active=()=>all('Deals').filter(r=>stages.indexOf(r.status)<4),won=()=>all('Deals').filter(r=>r.status===stages[4]),months=Array.from({length:12},(_,i)=>new Date(today.getFullYear(),today.getMonth()-11+i,1)),label=d=>d.toLocaleString('en',{month:'short'}),inMonth=(a,d)=>a.filter(r=>r.day.startsWith(date(d).slice(0,7)))
-function dashboard(){
-let deals=all('Deals'),w=won(),open=active(),revenue=months.map(d=>sum(inMonth(w,d))),total=revenue.slice(-3).reduce((a,b)=>a+b),pct=Math.round(total/db.goal*100),target=db.goal/3,max=Math.max(...revenue,target)*1.14,rate=Math.round(w.length/Math.max(1,w.length+deals.filter(r=>r.status==='Lost').length)*100)
-let cumulative=Array.from({length:42},(_,i)=>sum(w.filter(r=>r.day>=date(months[9])&&r.day<=date(new Date(+months[9]+(+today-+months[9])*i/41)))))
-let hero=card(row('<div class=row><span class=ico>'+icon('circle-dollar-sign')+'</span>Revenue won · 3 months</div>',tag(pct+'%'))+'<strong>'+money(total)+'</strong><span class=sub>of '+short(db.goal)+' goal · '+short(Math.abs(db.goal-total))+(total>=db.goal?' above':' to go')+'</span>'+trend(cumulative)+row(...[9,11].map(i=>'<small>'+label(months[i])+'</small>')),'hero')
-let metrics='<div class=metrics>'+metric('wallet','Pipeline value',short(sum(open)),open.map(r=>r.amount))+metric('trophy','Win rate',rate+'%',months.map(d=>Math.round(100*inMonth(w,d).length/Math.max(1,inMonth(deals,d).length))))+metric('target','Weighted',short(weighted(open)),open.map(r=>weighted([r])))+metric('users','Accounts',all('Companies').length,all('Companies').map(c=>deals.filter(r=>r.company===c.id).length))+'</div>'
-let tasks=all('Tasks').filter(r=>r.day===now&&r.status==='Open').sort((a,b)=>a.time.localeCompare(b.time))
-let agenda=card(row('<h2>Today</h2><small>'+today.toLocaleDateString('en',{weekday:'short',day:'numeric',month:'short'})+'</small>',goBtn(tasks.length+' events',5,'flat'))+(tasks.slice(0,4).map((r,i)=>editBtn(r,'<b>'+r.time+'</b><div class=grow>'+esc(r.name)+'<small>'+esc(nameOf(r.contact))+'</small></div>'+av(nameOf(r.contact)||'A'),'item '+(!i?'primary':''))).join('')||empty),'today')
-let chart=card(row('<h2>Revenue vs target</h2>','<small>Monthly goal · '+short(target)+'</small>')+'<small>Closed won · Last 12 months</small><br><br>'+row(...['Total revenue','Monthly avg','Best month','On target'].map((n,i)=>'<div><small>'+n+'</small><h3>'+[short(sum(months.flatMap(d=>inMonth(w,d)))),short(revenue.reduce((a,b)=>a+b)/12),label(months[revenue.indexOf(Math.max(...revenue))]),revenue.filter(x=>x>=target).length+' of 12'][i]+'</h3></div>'))+'<div class=bars><span style="bottom:'+target/max*100+'%"></span>'+revenue.map((v,i)=>'<i title="'+money(v)+'" style="height:'+100*v/max+'%"><small>'+label(months[i])+'</small></i>').join('')+'</div>')
-let funnel=card(row('<h2>Pipeline</h2>',goBtn(short(sum(open)),2,'flat'))+stages.slice(0,5).map((n,i)=>{let a=deals.filter(r=>r.status===n);return row('<b>'+n+' <small>'+a.length+' deals</small></b>',short(sum(a)))+track(a.length/Math.max(1,deals.length)*100)}).join('')+tag(open.length+' open deals'))
-let top=all('Companies').map(r=>[r,sum(w.filter(d=>d.company===r.id))]).sort((a,b)=>b[1]-a[1])
-return '<div class=home>'+hero+metrics+agenda+'</div><div class=bottom>'+chart+funnel+card(row('<h2>Top accounts</h2>','<small>Won</small>')+top.slice(0,6).map(([r,v],i)=>editBtn(r,av(r.name)+'<div class=grow>'+esc(r.name)+'</div><b>'+short(v)+'</b>',i?'item flat':'item')).join(''))+'</div>'}
-function board(){
-let a=all('Deals').filter(match),open=active().filter(match)
-return '<div class="actions desktop">'+tag(open.length+' open')+'<strong>'+short(sum(open))+'</strong> Weighted '+short(weighted(open))+'</div><div class="tabs mobile">'+stages.slice(0,5).map((s,i)=>btn(s,'stage='+i+';render()',stage===i?'primary':'')).join('')+'</div><br class=mobile><div class=board>'+stages.slice(0,5).map((s,i)=>{
-let b=a.filter(r=>r.status===s).sort((a,b)=>b.day.localeCompare(a.day))
-return '<div class="card '+(stage===i?'':'hideStage')+'" ondragover="event.preventDefault();this.classList.add(\'over\')" ondragleave="this.classList.remove(\'over\')" ondrop="dropDeal(event,'+i+')">'+row('<b>'+s+' · '+b.length+'</b>',short(sum(b)))+'<hr style="border:2px solid '+['#939aaa','#75baff','#b895f9','#ffab73','#64dcaa'][i]+';border-radius:8px">'+btn('+ Add deal',"edit('Deals','',"+i+")",'item flat')+b.map(r=>editBtn(r,'<b>'+esc(r.name)+'</b><small>'+esc(nameOf(r.company))+'</small><strong>'+money(r.amount)+'</strong>'+track(prob[i])+row(av(nameOf(r.contact)||'A')+'<small>'+r.day.slice(5)+'</small>',prob[i]+'%'),'item','draggable=true ondragstart="event.dataTransfer.setData(\'text/plain\',\''+r.id+'\')"')).join('')+'</div>'}).join('')+'</div>'}
-function dropDeal(e,i){e.preventDefault();let r=get(e.dataTransfer.getData('text/plain'));if(r?.type==='Deals'){r.status=stages[i];save();stage=i;render()}}
-function list(t,a){
-let r=a.find(r=>r.id===focusId)||a[0]
-if(!r)return card(empty)
-let info=card('<div class=stack><div class=center>'+av(r.name)+'<h2>'+esc(r.name)+'</h2>'+tag(r.status)+'</div>'+esc(nameOf(r.company))+' '+esc(nameOf(r.contact))+'<p style="white-space:pre-wrap">'+esc(r.note)+'</p>'+r.day+' '+(r.type==='Tasks'?r.time:'')+(r.amount?'<strong>'+money(r.amount)+'</strong>':'')+editBtn(r,r.type==='Inbox'?'Open local thread':'Edit details','primary')+db.rows.filter(x=>x.contact===r.id||x.company===r.id).map(x=>editBtn(x,esc(x.name)+' · '+x.type)).join('')+'</div>')
-return '<div class=split>'+card('<div class="record sub desktop"><span>Name</span><span>Company</span><span>Status</span><span>Amount / date</span></div>'+a.map(x=>btn('<span class=row>'+av(x.name)+esc(x.name)+'</span><span>'+esc(nameOf(x.company)||x.type)+'</span><span>'+tag(x.status)+'</span><b>'+(x.amount?money(x.amount):x.day)+'</b>',"choose('"+x.id+"')",'record '+(x===r?'selected':'flat'))).join(''))+info+'</div>'}
-function choose(id){focusId=id;let r=get(id);if(matchMedia('(max-width:840px)').matches||['Deals','Tasks','Inbox','Quotes'].includes(r.type))edit(r.type,id);else render()}
-function calendar(){
-let d=new Date(day+'T12:00'),y=d.getFullYear(),m=d.getMonth(),tasks=all('Tasks'),cells=''
-for(let i=0;i<new Date(y,m,1).getDay();i++)cells+='<span></span>'
-for(let i=1;i<=new Date(y,m+1,0).getDate();i++){let v=date(new Date(y,m,i)),n=tasks.filter(x=>x.day===v).length;cells+=btn(i+'<small>'+(n?'• '+n:' ')+'</small>',"day='"+v+"';render()",v===day?'primary':'')}
-return '<div class=split>'+card(row(btn('←',"day='"+date(new Date(y,m-1,1))+"';render()"),'<h2>'+label(d)+' '+y+'</h2>'+btn('→',"day='"+date(new Date(y,m+1,1))+"';render()"))+'<br><div class="calendar center">'+['Su','Mo','Tu','We','Th','Fr','Sa'].map(n=>'<b>'+n+'</b>').join('')+cells+'</div>')+card('<h2>'+day+'</h2>'+(tasks.filter(r=>r.day===day).sort((a,b)=>a.time.localeCompare(b.time)).map(r=>editBtn(r,r.time+' '+esc(r.name)+tag(r.status))).join('')||empty))+'</div>'}
-function forecast(){let a=active();return card('<h2>Weighted forecast · '+money(weighted(a))+'</h2><p>Open amount × stage probability · grouped by closing month</p><br>'+[...new Set(a.map(r=>r.day.slice(0,7)))].sort().map(m=>{let b=a.filter(r=>r.day.startsWith(m));return row('<h3>'+m+'</h3>',money(weighted(b))+' / '+money(sum(b)))+track(weighted(b)/Math.max(sum(b),1)*100)}).join('')+stages.slice(0,4).map((s,i)=>tag(s+' '+prob[i]+'%')).join(' '))}
-function edit(t,id='',i=0){
-let r=get(id)||{name:'',day:page===5?day:now,time:'12:00',status:states[t][i],note:'',amount:0}
-const field=(key,label,type='text')=>'<label>'+label+'<input required maxlength=100 name='+key+' type='+type+' value="'+esc(r[key])+'" '+(type==='number'?'min=0 max=999999999':'')+'></label>'
-const link=(k,t)=>'<label>'+k+'<select name='+k+'><option value="">None</option>'+all(t).map(x=>'<option value="'+x.id+'" '+(x.id===r[k]?'selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select></label>'
-dialog.innerHTML='<form class=stack>'+row('<h2 id=heading>'+t+' · '+(id?'Details':'New')+'</h2>',btn('✕','dialog.close()','','type=button aria-label=Close'))+field('name',t==='Inbox'?'Participant':'Name')+(t!=='Companies'?link('company','Companies'):'')+(!['Companies','Contacts'].includes(t)?link('contact','Contacts'):'')+(['Deals','Quotes'].includes(t)?field('amount','Amount · USD','number'):'')+'<label>Status<select name=status>'+options(states[t],r.status)+'</select></label>'+field('day',t==='Deals'?'Close date':'Date','date')+(t==='Tasks'?field('time','Time','time'):'')+'<label>'+(t==='Inbox'?'Local conversation · nothing is sent':'Notes / email')+'<textarea rows=3 maxlength=3000 name=note>'+esc(r.note)+'</textarea></label>'+(t==='Inbox'?'<label>Local reply<input name=reply maxlength=500></label>':'')+row(id?btn('Delete',"removeRow('"+id+"')",'danger','type=button'):'', '<button class=primary>Save</button>')+'</form>'
-dialog.querySelector('form').onsubmit=e=>{e.preventDefault();let o=Object.fromEntries(new FormData(e.target));o.name=o.name.trim();if(o.reply)o.note+='\nYou · '+o.reply;delete o.reply;let x={company:'',contact:'',time:'12:00',...o,amount:Number(o.amount||0),type:t,id:id||uid()}
-let next={...db,rows:id?db.rows.map(z=>z.id===id?x:z):[x,...db.rows]};if(!valid(next))return alert('Check the name, date and field lengths.')
-db=next;save();dialog.close();focusId=x.id;if(t==='Deals')stage=Math.min(4,stages.indexOf(x.status));if(t==='Tasks')day=x.day;filter='';render()}
-dialog.showModal()}
-function removeRow(id){if(!confirm('Delete this record? Linked records will remain.'))return
-db.rows=db.rows.filter(r=>r.id!==id);for(let r of db.rows)for(let k of ['contact','company'])if(r[k]===id)r[k]='';save();dialog.close();render()}
-function settings(){return card('<div class=stack><h2>Prism · Demo only</h2><p>Synthetic records only. Data stays in this browser on this site. No email delivery, cloud sync or payments. Use export before clearing storage.</p><label>Three-month revenue goal ($) <input type=number min=1 max=999999999 value="'+db.goal+'" onchange="if(this.value&&this.checkValidity()){db.goal=+this.value;save()}else this.value=db.goal"></label>'+btn('Switch theme','toggle()')+btn('Export all · JSON','exportData()')+'<label>Replace with backup · JSON <input type=file accept=".json" onchange="restore(this)"></label>'+btn('Reset demo',"if(confirm(\'Replace all local data?\')){db=seed();save();go(0)}",'danger')+'</div>')}
-function valid(d){
-if(!d||Object.keys(d).sort().join()!=='dark,goal,rows'||typeof d.dark!=='boolean'||!Number.isInteger(d.goal)||d.goal<1||d.goal>999999999||!Array.isArray(d.rows)||d.rows.length>2500)return false
-let map=new Map(d.rows.map(r=>[r.id,r.type]))
-return map.size===d.rows.length&&d.rows.every(r=>Object.keys(r).sort().join()==='amount,company,contact,day,id,name,note,status,time,type'&&types.includes(r.type)&&states[r.type].includes(r.status)&&typeof r.id==='string'&&/^[a-f0-9-]{36}$/.test(r.id)&&typeof r.name==='string'&&r.name.trim()&&r.name.length<=100&&typeof r.note==='string'&&r.note.length<=3000&&Number.isInteger(r.amount)&&r.amount>=0&&r.amount<=999999999&&typeof r.day==='string'&&/^\d{4}-\d\d-\d\d$/.test(r.day)&&date(new Date(r.day+'T12:00'))===r.day&&typeof r.time==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time)&&(r.company===''||map.get(r.company)==='Companies')&&(r.contact===''||map.get(r.contact)==='Contacts'))}
-function exportData(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));a.download='prism-'+now+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-async function restore(input){try{let f=input.files[0];if(!f)return;if(f.size>2000000)throw Error();let d=JSON.parse(await f.text());if(!valid(d))throw Error();if(confirm('Replace all local records?')){localStorage.setItem(key,JSON.stringify(d));db=d;go(0)}}catch{alert('Invalid backup or insufficient storage. No changes made.')}input.value=''}
-save();render()
-
-function reports(){
-const a=all('Deals')
-return card('<h2>Monthly sales report</h2><p>By close date · last 12 months</p><br>'+months.slice().reverse().map(d=>{let b=inMonth(a,d),v=sum(inMonth(won(),d));return row('<b>'+label(d)+' '+d.getFullYear()+'</b>',b.length+' deals',money(v)+' won')+track(300*v/db.goal)}).join(''))+forecast()
+let db = JSON.parse(localStorage.getItem(key) || "null") || seed(),
+  page = 0,
+  search = "",
+  filter = "",
+  focusId = "",
+  stage = 0,
+  day = now;
+const content = (v) => "<span data-content>" + esc(v) + "</span>",
+  save = persist,
+  all = (t) => db.rows.filter((r) => r.type === t),
+  get = (id) => db.rows.find((r) => r.id === id),
+  nameOf = (id) => get(id)?.name || "",
+  sum = (a) => a.reduce((s, r) => s + r.amount, 0),
+  weighted = (a) =>
+    a.reduce(
+      (s, r) => s + (r.amount * prob[stages.indexOf(r.status)]) / 100,
+      0,
+    );
+const btn = (label, action, c = "", attr = "") =>
+    '<button class="' +
+    c +
+    '" onclick="' +
+    action +
+    '" ' +
+    attr +
+    ">" +
+    label +
+    "</button>",
+  goBtn = (label, i, c = "") => btn(label, "go(" + i + ")", c),
+  navBtn = (i) =>
+    btn(
+      icon(glyphs[i]) + "<span class=mobile>" + pages[i] + "</span>",
+      "go(" + i + ")",
+      (page === i ? "selected " : "") +
+        ([0, 1, 2, 4, 6].includes(i) ? "" : "desktop"),
+      'title="' + pages[i] + '" aria-label="' + pages[i] + '"',
+    );
+const card = (html, c = "") => '<div class="card ' + c + '">' + html + "</div>",
+  row = (...parts) => '<div class="row spread">' + parts.join("") + "</div>",
+  tag = (n) => "<span class=badge>" + esc(n) + "</span>",
+  empty = "<p class=sub>No records</p>",
+  track = (p) =>
+    '<div class=track><div style="width:' +
+    Math.min(100, p) +
+    '%"></div></div>',
+  editBtn = (r, label, c = "item", attr = "") =>
+    btn(label, "edit('" + r.type + "','" + r.id + "')", c, attr);
+function go(i) {
+  page = i;
+  filter = search = focusId = "";
+  $("#q").value = "";
+  $("#find").className = "";
+  dialog.close();
+  render();
+  scrollTo(0, 0);
+}
+function toggle() {
+  db.dark = !db.dark;
+  save();
+  render();
+}
+function menu() {
+  dialog.innerHTML =
+    "<h2 id=heading>Workspace</h2>" +
+    pages.map((p, i) => goBtn(icon(glyphs[i]) + p, i, "item")).join("");
+  translate(dialog);
+  dialog.showModal();
+}
+$("#find").innerHTML =
+  icon("search") +
+  '<input id=q type=search placeholder="Search records…" aria-label="Search records"><small>⌘K</small>';
+$("#q").oninput = (e) => {
+  search = e.target.value.trim().toLowerCase();
+  focusId = "";
+  render();
+};
+function find() {
+  $("#find").className = "open";
+  $("#q").focus();
+}
+onkeydown = (e) => {
+  if (
+    !busy &&
+    (e.ctrlKey || e.metaKey) &&
+    e.key.toLowerCase() === "k" &&
+    !dialog.open
+  ) {
+    e.preventDefault();
+    find();
+  }
+};
+const match = (r) =>
+  [r.name, r.status, nameOf(r.company), nameOf(r.contact), r.note]
+    .join(" ")
+    .toLowerCase()
+    .includes(search);
+function render() {
+  draw();
+  translate($("main"));
+  translate($("nav"));
+}
+function draw() {
+  document.title = cloud ? "Prism CRM" : "Prism CRM · " + tr("Demo");
+  document.body.className = db.dark ? "dark" : "";
+  $("nav").innerHTML =
+    "<div class=pill>" +
+    btn(icon("layers"), "go(0)", "primary", 'aria-label="Prism"') +
+    "</div><div class=pill>" +
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11].map(navBtn).join("") +
+    btn(icon("ellipsis") + "More", "menu()", "mobile") +
+    "</div><div class=pill>" +
+    navBtn(10) +
+    btn(av("Alex Sky"), "go(10)", "", 'aria-label="Profile"') +
+    "</div>";
+  $("#title").innerHTML =
+    "<small class=mobile>Prism · DEMO</small><h1>" +
+    (page === 0
+      ? "<span class=desktop>Good " +
+        (today.getHours() < 12
+          ? "morning"
+          : today.getHours() < 18
+            ? "afternoon"
+            : "evening") +
+        ", Alex</span><span class=mobile>Overview</span>"
+      : pages[page]) +
+    "</h1> <small class=desktop> &nbsp; Prism CRM · DEMO</small>";
+  $("#tools").innerHTML =
+    btn(lang === "ru" ? "EN" : "RU", "language()") +
+    btn(tr(cloud ? "Sign out" : "Sign in"), cloud ? "logout()" : "authForm()") +
+    btn(icon("search"), "find()", "mobile", 'aria-label="Search"') +
+    btn(
+      icon(db.dark ? "sun" : "moon"),
+      "toggle()",
+      "",
+      'aria-label="Switch theme"',
+    ) +
+    goBtn(icon("settings"), 10, "desktop", "");
+  if (cloud) {
+    $("#title").innerHTML =
+      "<h1>" +
+      tr(pages[page]) +
+      "</h1> <small>Prism · " +
+      tr("Personal") +
+      "</small>";
+    $("nav").lastElementChild.lastElementChild.remove();
+  }
+  let t =
+    page === 5 ? "Tasks" : types.includes(pages[page]) ? pages[page] : "Deals";
+  const tabs = (arr) =>
+    "<div class=tabs>" +
+    arr
+      .map((i) =>
+        goBtn(
+          i === 2 ? "Board" : i === 11 ? "List" : pages[i],
+          i,
+          page === i ? "selected" : "",
+        ),
+      )
+      .join("") +
+    "</div>";
+  const controls =
+    page === 0 || page === 7
+      ? tabs([0, 7, 8])
+      : [2, 11, 8].includes(page)
+        ? tabs([2, 11, 8])
+        : page === 10
+          ? "<b>" + tr(cloud ? "Personal" : "Local workspace") + "</b>"
+          : "<b>" + all(t).length + " " + t.toLowerCase() + "</b>";
+  const select =
+    types.includes(pages[page]) && page !== 4
+      ? '<select aria-label="Filter by status" onchange="filter=this.value;focusId=\'\';render()"><option value="">All statuses</option>' +
+        options(states[t], filter) +
+        "</select>"
+      : "";
+  main.innerHTML =
+    "<div class=actions>" +
+    controls +
+    select +
+    (page === 10
+      ? ""
+      : btn(icon("download") + " Export", "exportData()", "desktop") +
+        btn(
+          icon("plus") +
+            " New " +
+            ({ Companies: "company", Inbox: "draft" }[t] ||
+              t.slice(0, -1).toLowerCase()),
+          "edit('" + t + "')",
+          "primary",
+        )) +
+    "</div>" +
+    (search && !types.includes(pages[page]) && page !== 2
+      ? list("", db.rows.filter(match))
+      : page === 0
+        ? dashboard()
+        : page === 7
+          ? reports()
+          : page === 2
+            ? board()
+            : page === 8
+              ? forecast()
+              : page === 10
+                ? settings()
+                : page === 5
+                  ? calendar()
+                  : list(
+                      t,
+                      all(t).filter(
+                        (r) => match(r) && (!filter || r.status === filter),
+                      ),
+                    ));
+}
+const options = (a, v) =>
+  a
+    .map(
+      (n) =>
+        '<option value="' +
+        esc(n) +
+        '" ' +
+        (n === v ? "selected" : "") +
+        ">" +
+        n +
+        "</option>",
+    )
+    .join("");
+function trend(data, mini = false) {
+  let max = Math.max(1, ...data);
+  return (
+    '<div class="trend ' +
+    (mini ? "mini" : "") +
+    '">' +
+    data
+      .map(
+        (n) =>
+          '<i title="' +
+          esc(n) +
+          '" style="--h:' +
+          (7 + (85 * n) / max) +
+          '%"></i>',
+      )
+      .join("") +
+    "</div>"
+  );
+}
+function metric(i, n, v, a) {
+  return card(
+    "<div class=row><span class=ico>" +
+      icon(i) +
+      "</span>" +
+      n +
+      "</div>" +
+      row("<strong>" + v + "</strong>", trend(a, true)),
+    "metric",
+  );
+}
+const active = () => all("Deals").filter((r) => stages.indexOf(r.status) < 4),
+  won = () => all("Deals").filter((r) => r.status === stages[4]),
+  months = Array.from(
+    { length: 12 },
+    (_, i) => new Date(today.getFullYear(), today.getMonth() - 11 + i, 1),
+  ),
+  label = (d) => d.toLocaleString(locale(), { month: "short" }),
+  inMonth = (a, d) => a.filter((r) => r.day.startsWith(date(d).slice(0, 7)));
+function dashboard() {
+  let deals = all("Deals"),
+    w = won(),
+    open = active(),
+    revenue = months.map((d) => sum(inMonth(w, d))),
+    total = revenue.slice(-3).reduce((a, b) => a + b),
+    pct = Math.round((total / db.goal) * 100),
+    target = db.goal / 3,
+    max = Math.max(...revenue, target) * 1.14,
+    rate = Math.round(
+      (w.length /
+        Math.max(
+          1,
+          w.length + deals.filter((r) => r.status === "Lost").length,
+        )) *
+        100,
+    );
+  let cumulative = Array.from({ length: 42 }, (_, i) =>
+    sum(
+      w.filter(
+        (r) =>
+          r.day >= date(months[9]) &&
+          r.day <=
+            date(new Date(+months[9] + ((+today - +months[9]) * i) / 41)),
+      ),
+    ),
+  );
+  let hero = card(
+    row(
+      "<div class=row><span class=ico>" +
+        icon("circle-dollar-sign") +
+        "</span>Revenue won · 3 months</div>",
+      tag(pct + "%"),
+    ) +
+      "<strong>" +
+      money(total) +
+      "</strong><span class=sub>of " +
+      short(db.goal) +
+      " goal · " +
+      short(Math.abs(db.goal - total)) +
+      (total >= db.goal ? " above" : " to go") +
+      "</span>" +
+      trend(cumulative) +
+      row(...[9, 11].map((i) => "<small>" + label(months[i]) + "</small>")),
+    "hero",
+  );
+  let metrics =
+    "<div class=metrics>" +
+    metric(
+      "wallet",
+      "Pipeline value",
+      short(sum(open)),
+      open.map((r) => r.amount),
+    ) +
+    metric(
+      "trophy",
+      "Win rate",
+      rate + "%",
+      months.map((d) =>
+        Math.round(
+          (100 * inMonth(w, d).length) / Math.max(1, inMonth(deals, d).length),
+        ),
+      ),
+    ) +
+    metric(
+      "target",
+      "Weighted",
+      short(weighted(open)),
+      open.map((r) => weighted([r])),
+    ) +
+    metric(
+      "users",
+      "Accounts",
+      all("Companies").length,
+      all("Companies").map(
+        (c) => deals.filter((r) => r.company === c.id).length,
+      ),
+    ) +
+    "</div>";
+  let tasks = all("Tasks")
+    .filter((r) => r.day === now && r.status === "Open")
+    .sort((a, b) => a.time.localeCompare(b.time));
+  let agenda = card(
+    row(
+      "<h2>Today</h2><small>" +
+        today.toLocaleDateString(locale(), {
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+        }) +
+        "</small>",
+      goBtn(tasks.length + " events", 5, "flat"),
+    ) +
+      (tasks
+        .slice(0, 4)
+        .map((r, i) =>
+          editBtn(
+            r,
+            "<b>" +
+              r.time +
+              "</b><div class=grow>" +
+              content(r.name) +
+              "<small>" +
+              content(nameOf(r.contact)) +
+              "</small></div>" +
+              av(nameOf(r.contact) || "A"),
+            "item " + (!i ? "primary" : ""),
+          ),
+        )
+        .join("") || empty),
+    "today",
+  );
+  let chart = card(
+    row(
+      "<h2>Revenue vs target</h2>",
+      "<small>Monthly goal · " + short(target) + "</small>",
+    ) +
+      "<small>Closed won · Last 12 months</small><br><br>" +
+      row(
+        ...["Total revenue", "Monthly avg", "Best month", "On target"].map(
+          (n, i) =>
+            "<div><small>" +
+            n +
+            "</small><h3>" +
+            [
+              short(sum(months.flatMap((d) => inMonth(w, d)))),
+              short(revenue.reduce((a, b) => a + b) / 12),
+              label(months[revenue.indexOf(Math.max(...revenue))]),
+              revenue.filter((x) => x >= target).length + " of 12",
+            ][i] +
+            "</h3></div>",
+        ),
+      ) +
+      '<div class=bars><span style="bottom:' +
+      (target / max) * 100 +
+      '%"></span>' +
+      revenue
+        .map(
+          (v, i) =>
+            '<i title="' +
+            money(v) +
+            '" style="height:' +
+            (100 * v) / max +
+            '%"><small>' +
+            label(months[i]) +
+            "</small></i>",
+        )
+        .join("") +
+      "</div>",
+  );
+  let funnel = card(
+    row("<h2>Pipeline</h2>", goBtn(short(sum(open)), 2, "flat")) +
+      stages
+        .slice(0, 5)
+        .map((n, i) => {
+          let a = deals.filter((r) => r.status === n);
+          return (
+            row(
+              "<b>" + n + " <small>" + a.length + " deals</small></b>",
+              short(sum(a)),
+            ) + track((a.length / Math.max(1, deals.length)) * 100)
+          );
+        })
+        .join("") +
+      tag(open.length + " open deals"),
+  );
+  let top = all("Companies")
+    .map((r) => [r, sum(w.filter((d) => d.company === r.id))])
+    .sort((a, b) => b[1] - a[1]);
+  return (
+    "<div class=home>" +
+    hero +
+    metrics +
+    agenda +
+    "</div><div class=bottom>" +
+    chart +
+    funnel +
+    card(
+      row("<h2>Top accounts</h2>", "<small>Won</small>") +
+        top
+          .slice(0, 6)
+          .map(([r, v], i) =>
+            editBtn(
+              r,
+              av(r.name) +
+                "<div class=grow>" +
+                content(r.name) +
+                "</div><b>" +
+                short(v) +
+                "</b>",
+              i ? "item flat" : "item",
+            ),
+          )
+          .join(""),
+    ) +
+    "</div>"
+  );
+}
+function board() {
+  let a = all("Deals").filter(match),
+    open = active().filter(match);
+  return (
+    '<div class="actions desktop">' +
+    tag(open.length + " open") +
+    "<strong>" +
+    short(sum(open)) +
+    "</strong> Weighted " +
+    short(weighted(open)) +
+    '</div><div class="tabs mobile">' +
+    stages
+      .slice(0, 5)
+      .map((s, i) =>
+        btn(s, "stage=" + i + ";render()", stage === i ? "primary" : ""),
+      )
+      .join("") +
+    "</div><br class=mobile><div class=board>" +
+    stages
+      .slice(0, 5)
+      .map((s, i) => {
+        let b = a
+          .filter((r) => r.status === s)
+          .sort((a, b) => b.day.localeCompare(a.day));
+        return (
+          '<div class="card ' +
+          (stage === i ? "" : "hideStage") +
+          '" ondragover="event.preventDefault();this.classList.add(\'over\')" ondragleave="this.classList.remove(\'over\')" ondrop="dropDeal(event,' +
+          i +
+          ')">' +
+          row("<b>" + s + " · " + b.length + "</b>", short(sum(b))) +
+          '<hr style="border:2px solid ' +
+          ["#939aaa", "#75baff", "#b895f9", "#ffab73", "#64dcaa"][i] +
+          ';border-radius:8px">' +
+          btn("+ Add deal", "edit('Deals',''," + i + ")", "item flat") +
+          b
+            .map((r) =>
+              editBtn(
+                r,
+                "<b>" +
+                  content(r.name) +
+                  "</b><small>" +
+                  content(nameOf(r.company)) +
+                  "</small><strong>" +
+                  money(r.amount) +
+                  "</strong>" +
+                  track(prob[i]) +
+                  row(
+                    av(nameOf(r.contact) || "A") +
+                      "<small>" +
+                      new Date(r.day + "T12:00").toLocaleDateString(locale(), {
+                        month: "short",
+                        day: "numeric",
+                      }) +
+                      "</small>",
+                    prob[i] + "%",
+                  ),
+                "item",
+                "draggable=true ondragstart=\"event.dataTransfer.setData('text/plain','" +
+                  r.id +
+                  "')\"",
+              ),
+            )
+            .join("") +
+          "</div>"
+        );
+      })
+      .join("") +
+    "</div>"
+  );
+}
+function dropDeal(e, i) {
+  e.preventDefault();
+  let r = get(e.dataTransfer.getData("text/plain"));
+  if (r?.type === "Deals") {
+    r.status = stages[i];
+    save();
+    stage = i;
+    render();
+  }
+}
+function list(t, a) {
+  let r = a.find((r) => r.id === focusId) || a[0];
+  if (!r) return card(empty);
+  let info = card(
+    "<div class=stack><div class=center>" +
+      av(r.name) +
+      "<h2>" +
+      content(r.name) +
+      "</h2>" +
+      tag(r.status) +
+      "</div>" +
+      content(nameOf(r.company)) +
+      " " +
+      content(nameOf(r.contact)) +
+      '<p style="white-space:pre-wrap">' +
+      content(r.note) +
+      "</p>" +
+      r.day +
+      " " +
+      (r.type === "Tasks" ? r.time : "") +
+      (r.amount ? "<strong>" + money(r.amount) + "</strong>" : "") +
+      editBtn(
+        r,
+        r.type === "Inbox" ? "Open local thread" : "Edit details",
+        "primary",
+      ) +
+      db.rows
+        .filter((x) => x.contact === r.id || x.company === r.id)
+        .map((x) => editBtn(x, content(x.name) + " · " + x.type))
+        .join("") +
+      "</div>",
+  );
+  return (
+    "<div class=split>" +
+    card(
+      '<div class="record sub desktop"><span>Name</span><span>Company</span><span>Status</span><span>Amount / date</span></div>' +
+        a
+          .map((x) =>
+            btn(
+              "<span class=row>" +
+                av(x.name) +
+                content(x.name) +
+                "</span><span>" +
+                content(nameOf(x.company) || x.type) +
+                "</span><span>" +
+                tag(x.status) +
+                "</span><b>" +
+                (x.amount
+                  ? money(x.amount)
+                  : new Date(x.day + "T12:00").toLocaleDateString(locale())) +
+                "</b>",
+              "choose('" + x.id + "')",
+              "record " + (x === r ? "selected" : "flat"),
+            ),
+          )
+          .join(""),
+    ) +
+    info +
+    "</div>"
+  );
+}
+function choose(id) {
+  focusId = id;
+  let r = get(id);
+  if (
+    matchMedia("(max-width:840px)").matches ||
+    ["Deals", "Tasks", "Inbox", "Quotes"].includes(r.type)
+  )
+    edit(r.type, id);
+  else render();
+}
+function calendar() {
+  let d = new Date(day + "T12:00"),
+    y = d.getFullYear(),
+    m = d.getMonth(),
+    tasks = all("Tasks"),
+    cells = "";
+  for (let i = 0; i < new Date(y, m, 1).getDay(); i++) cells += "<span></span>";
+  for (let i = 1; i <= new Date(y, m + 1, 0).getDate(); i++) {
+    let v = date(new Date(y, m, i)),
+      n = tasks.filter((x) => x.day === v).length;
+    cells += btn(
+      i + "<small>" + (n ? "• " + n : " ") + "</small>",
+      "day='" + v + "';render()",
+      v === day ? "primary" : "",
+    );
+  }
+  return (
+    "<div class=split>" +
+    card(
+      row(
+        btn("←", "day='" + date(new Date(y, m - 1, 1)) + "';render()"),
+        "<h2>" +
+          label(d) +
+          " " +
+          y +
+          "</h2>" +
+          btn("→", "day='" + date(new Date(y, m + 1, 1)) + "';render()"),
+      ) +
+        '<br><div class="calendar center">' +
+        ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
+          .map((n) => "<b>" + n + "</b>")
+          .join("") +
+        cells +
+        "</div>",
+    ) +
+    card(
+      "<h2>" +
+        day +
+        "</h2>" +
+        (tasks
+          .filter((r) => r.day === day)
+          .sort((a, b) => a.time.localeCompare(b.time))
+          .map((r) =>
+            editBtn(r, r.time + " " + content(r.name) + tag(r.status)),
+          )
+          .join("") || empty),
+    ) +
+    "</div>"
+  );
+}
+function forecast() {
+  let a = active();
+  return card(
+    "<h2>Weighted forecast · " +
+      money(weighted(a)) +
+      "</h2><p>Open amount × stage probability · grouped by closing month</p><br>" +
+      [...new Set(a.map((r) => r.day.slice(0, 7)))]
+        .sort()
+        .map((m) => {
+          let b = a.filter((r) => r.day.startsWith(m));
+          return (
+            row(
+              "<h3>" + m + "</h3>",
+              money(weighted(b)) + " / " + money(sum(b)),
+            ) + track((weighted(b) / Math.max(sum(b), 1)) * 100)
+          );
+        })
+        .join("") +
+      stages
+        .slice(0, 4)
+        .map((s, i) => tag(s + " " + prob[i] + "%"))
+        .join(" "),
+  );
+}
+function edit(t, id = "", i = 0) {
+  let r = get(id) || {
+    name: "",
+    day: page === 5 ? day : now,
+    time: "12:00",
+    status: states[t][i],
+    note: "",
+    amount: 0,
+  };
+  const field = (key, label, type = "text") =>
+    "<label>" +
+    label +
+    "<input required maxlength=100 name=" +
+    key +
+    " type=" +
+    type +
+    ' value="' +
+    esc(r[key]) +
+    '" ' +
+    (type === "number" ? "min=0 max=999999999" : "") +
+    "></label>";
+  const link = (k, t) =>
+    "<label>" +
+    k +
+    "<select name=" +
+    k +
+    '><option value="">None</option>' +
+    all(t)
+      .map(
+        (x) =>
+          '<option data-user value="' +
+          x.id +
+          '" ' +
+          (x.id === r[k] ? "selected" : "") +
+          ">" +
+          esc(x.name) +
+          "</option>",
+      )
+      .join("") +
+    "</select></label>";
+  dialog.innerHTML =
+    "<form class=stack>" +
+    row(
+      "<h2 id=heading>" + t + " · " + (id ? "Details" : "New") + "</h2>",
+      btn("✕", "dialog.close()", "", "type=button aria-label=Close"),
+    ) +
+    field("name", t === "Inbox" ? "Participant" : "Name") +
+    (t !== "Companies" ? link("company", "Companies") : "") +
+    (!["Companies", "Contacts"].includes(t)
+      ? link("contact", "Contacts")
+      : "") +
+    (["Deals", "Quotes"].includes(t)
+      ? field("amount", "Amount · USD", "number")
+      : "") +
+    "<label>Status<select name=status>" +
+    options(states[t], r.status) +
+    "</select></label>" +
+    field("day", t === "Deals" ? "Close date" : "Date", "date") +
+    (t === "Tasks" ? field("time", "Time", "time") : "") +
+    "<label>" +
+    (t === "Inbox" ? "Local conversation · nothing is sent" : "Notes / email") +
+    "<textarea rows=3 maxlength=3000 name=note>" +
+    esc(r.note) +
+    "</textarea></label>" +
+    (t === "Inbox"
+      ? "<label>Local reply<input name=reply maxlength=500></label>"
+      : "") +
+    row(
+      id
+        ? btn("Delete", "removeRow('" + id + "')", "danger", "type=button")
+        : "",
+      "<button class=primary>Save</button>",
+    ) +
+    "</form>";
+  dialog.querySelector("form").onsubmit = (e) => {
+    e.preventDefault();
+    let o = Object.fromEntries(new FormData(e.target));
+    o.name = o.name.trim();
+    if (o.reply) o.note += "\nYou · " + o.reply;
+    delete o.reply;
+    let x = {
+      company: "",
+      contact: "",
+      time: "12:00",
+      ...o,
+      amount: Number(o.amount || 0),
+      type: t,
+      id: id || uid(),
+    };
+    let next = {
+      ...db,
+      rows: id ? db.rows.map((z) => (z.id === id ? x : z)) : [x, ...db.rows],
+    };
+    if (!valid(next))
+      return alert(tr("Check the name, date and field lengths."));
+    db = next;
+    save();
+    dialog.close();
+    focusId = x.id;
+    if (t === "Deals") stage = Math.min(4, stages.indexOf(x.status));
+    if (t === "Tasks") day = x.day;
+    filter = "";
+    render();
+  };
+  translate(dialog);
+  dialog.showModal();
+}
+function removeRow(id) {
+  if (!confirm(tr("Delete this record? Linked records will remain."))) return;
+  db.rows = db.rows.filter((r) => r.id !== id);
+  for (let r of db.rows)
+    for (let k of ["contact", "company"]) if (r[k] === id) r[k] = "";
+  save();
+  dialog.close();
+  render();
+}
+function settings() {
+  return card(
+    "<div class=stack><h2>Prism · " +
+      tr(cloud ? "Personal" : "Demo") +
+      "</h2>" +
+      (cloud
+        ? btn(tr("Refresh"), "location.reload()")
+        : "<p>Local demo only. Use synthetic records.</p>") +
+      btn(tr("Language") + " · RU / EN", "language()") +
+      '<label>Three-month revenue goal ($) <input type=number min=1 max=999999999 value="' +
+      db.goal +
+      '" onchange="if(this.value&&this.checkValidity()){db.goal=+this.value;save()}else this.value=db.goal"></label>' +
+      btn("Switch theme", "toggle()") +
+      btn("Export all · JSON", "exportData()") +
+      '<label>Import JSON <input type=file accept=".json" onchange="restore(this)"></label>' +
+      (cloud ? integration() : btn("Reset demo", "resetDemo()", "danger")) +
+      "</div>",
+  );
+}
+function resetDemo() {
+  if (!cloud && confirm(tr("Replace all local data?"))) {
+    db = seed();
+    save();
+    go(0);
+  }
+}
+function valid(d) {
+  if (
+    !d ||
+    Object.keys(d).sort().join() !== "dark,goal,rows" ||
+    typeof d.dark !== "boolean" ||
+    !Number.isInteger(d.goal) ||
+    d.goal < 1 ||
+    d.goal > 999999999 ||
+    !Array.isArray(d.rows) ||
+    d.rows.length > 2500
+  )
+    return false;
+  let map = new Map(d.rows.map((r) => [r.id, r.type]));
+  return (
+    map.size === d.rows.length &&
+    d.rows.every(
+      (r) =>
+        Object.keys(r).sort().join() ===
+          "amount,company,contact,day,id,name,note,status,time,type" &&
+        types.includes(r.type) &&
+        states[r.type].includes(r.status) &&
+        typeof r.id === "string" &&
+        /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(r.id) &&
+        typeof r.name === "string" &&
+        r.name.trim() &&
+        r.name.length <= 100 &&
+        typeof r.note === "string" &&
+        r.note.length <= 3000 &&
+        Number.isInteger(r.amount) &&
+        (r.amount === 0 || ["Deals", "Quotes"].includes(r.type)) &&
+        r.amount >= 0 &&
+        r.amount <= 999999999 &&
+        typeof r.day === "string" &&
+        /^\d{4}-\d\d-\d\d$/.test(r.day) &&
+        date(new Date(r.day + "T12:00")) === r.day &&
+        typeof r.time === "string" &&
+        /^([01]\d|2[0-3]):[0-5]\d$/.test(r.time) &&
+        (r.company === "" || map.get(r.company) === "Companies") &&
+        (r.contact === "" || map.get(r.contact) === "Contacts"),
+    )
+  );
+}
+function exportData() {
+  let a = document.createElement("a");
+  a.href = URL.createObjectURL(
+    new Blob([JSON.stringify(db)], { type: "application/json" }),
+  );
+  a.download = "prism-" + now + ".json";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+save();
+render();
+boot();
+function reports() {
+  const a = all("Deals");
+  return (
+    card(
+      "<h2>Monthly sales report</h2><p>By close date · last 12 months</p><br>" +
+        months
+          .slice()
+          .reverse()
+          .map((d) => {
+            let b = inMonth(a, d),
+              v = sum(inMonth(won(), d));
+            return (
+              row(
+                "<b>" + label(d) + " " + d.getFullYear() + "</b>",
+                b.length + " deals",
+                money(v) + " won",
+              ) + track((300 * v) / db.goal)
+            );
+          })
+          .join(""),
+    ) + forecast()
+  );
 }
