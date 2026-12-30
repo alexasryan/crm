@@ -64,6 +64,12 @@ function tedRows(entries,now=Date.now()){
   }
   return [...rows.values()]
 }
+function listingPage(rows,mode,page){
+ const filtered=rows.filter(x=>mode==='all'||mode==='review'&&x.match||mode==='ai'&&Number.isInteger(x.score))
+ const pages=Math.max(1,Math.ceil(filtered.length/15))
+ const index=Math.min(pages-1,Math.max(0,page))
+ return {count:filtered.length,pages,index,visible:filtered.slice(index*15,index*15+15)}
+}
 const Prospects=(()=>{
   const t=(ru,en)=>lang==='ru'?ru:en
   async function team(op,args={}){
@@ -91,7 +97,7 @@ const Prospects=(()=>{
       <label>${t('Куда добавить контакт','Add contact to')}<select name="space"><option value="">${tr('Personal')}</option></select></label>
       <small role="status"></small>
       <button class="primary">${t('Найти клиентов','Find prospects')}</button>
-      <small>${t('ИИ и автоматический мониторинг выключены.','AI and automatic monitoring are off.')}</small>
+      <small>${t('ИИ оценивает до 8 заявок при новом поиске владельца. Автомониторинг выключен.','AI reviews up to 8 matches per fresh owner search. Monitoring is off.')}</small>
       <small>WhatsApp · Email · Telegram · Instagram · LinkedIn — ${t('не подключены. Только черновики.','disconnected. Drafts only.')}</small>
     </form>`)+ '<div role="status"></div><div class="stack"></div>'
     const form=root.querySelector('form'), f=form.elements, status=root.children[1], list=root.children[2]
@@ -150,7 +156,7 @@ const Prospects=(()=>{
             const data=await edge({action:'search',source:missing.length>1?'all':missing[0],subset:missing,profile,team:space||null})
             if(!live())return
             if(!Array.isArray(data.jobs))throw Error()
-            for(const name of missing)cached.set(key(name),{updated:Date.now(),checked:data.checked?.[name],error:data.errors?.[name],jobs:data.jobs.filter(j=>(j.source||'fl')===name)})
+            for(const name of missing)cached.set(key(name),{updated:Date.now(),listings:(data.listings||data.jobs).filter(j=>(j.source||'fl')===name),ai:data.ai,checked:data.checked?.[name],error:data.errors?.[name],jobs:data.jobs.filter(j=>(j.source||'fl')===name)})
           }
           const parts=names.map(name=>cached.get(key(name)))
           updated=Math.min(...parts.map(x=>x.updated))
@@ -161,7 +167,35 @@ const Prospects=(()=>{
           const items=feed.jobs.filter(j=>(!j.expires||Date.parse(j.expires)>Date.now())&&(!hotOnly||(Date.parse(j.date)<=Date.now()&&Date.now()-Date.parse(j.date)<=172800000))&&(j.source==='freelancer-rss'?/^https:\/\/www\.freelancer\.com\/projects\/[a-z0-9_-]{1,65}\/[a-z0-9_-]{1,175}$/i:j.source==='fh-rss'?/^https:\/\/freelancehunt\.com\/en\/project\/[a-z0-9_-]{1,175}\/[1-9]\d{0,10}\.html$/i:j.source==='jobicy'?/^https:\/\/jobicy\.com\/jobs\/[a-z0-9-]{2,200}\/?$/:/^https:\/\/www\.fl\.ru\/projects\/\d+\/[a-z0-9_-]+\.html$/).test(j.url)&&
             permitted(j.title+' '+j.evidence,profile))
           status.textContent=info+' · '+t('Найдено для проверки','Found for review')+' · '+items.length+(updated?' · '+t('Обновлено','Updated')+' '+new Date(updated).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'')
-          list.innerHTML=items.map(j=>card('<small>'+(j.source==='freelancer-rss'?'Freelancer.com':j.source==='fh-rss'?'Freelancehunt':j.source==='jobicy'?'Jobicy':'FL.ru')+'</small><a target="_blank" rel="noopener noreferrer" href="'+esc(j.url)+'">'+esc(j.title)+'</a><p>'+esc(j.date)+'</p><p>'+esc(j.evidence)+'</p><small>'+t('Бюджет и срок не подтверждены. Отклик только на площадке. ','Budget and deadline unverified. Respond on-platform only. ')+'</small>')).join('')
+          if(items.length){
+            const count=items.filter(j=>Number.isInteger(j.aiScore)).length
+            const ai=parts.find(x=>x.ai?.status==='limited')?.ai||parts.find(x=>x.ai?.status==='unavailable')?.ai||parts[0].ai
+            const reason={limited:t('лимит провайдера до ','provider limit until ')+new Date(ai?.until).toLocaleString(locale()),off:t('выключен','off'),price:t('тариф не подтверждён','price unverified'),busy:t('занят','busy'),ok:t('оценено ','scored ')+count,empty:t('нет оценки','not scored')}
+            status.textContent+=' · '+t('ИИ','AI')+' · '+(reason[ai?.status]||t('недоступен','unavailable'))
+          }
+          const match=new Map(items.map(j=>[j.url.replace(/\/$/,''),j]))
+          const rows=parts.flatMap(p=>p.listings).filter(x=>/^https:\/\/(?:www\.fl\.ru\/projects|freelancehunt\.com\/en\/project|www\.freelancer\.com\/projects|jobicy\.com\/jobs)\/[a-z0-9_./-]+$/i.test(x.url)&&!x.url.includes('..')).map(x=>{
+            const job=match.get(x.url)
+            return {...x,match:!!job,score:job?.aiScore}
+          }).sort((x,y)=>Number(y.match)-Number(x.match)||(y.score??-1)-(x.score??-1)||(Date.parse(y.date)||0)-(Date.parse(x.date)||0))
+          const labels={'fh-rss':'Freelancehunt','freelancer-rss':'Freelancer.com',jobicy:'Jobicy',fl:'FL.ru'}
+          let mode=hotOnly?'review':'all'
+          function show(page){
+            if(!current())return
+            const {count,pages,index,visible}=listingPage(rows,mode,page)
+            const controls=()=>'<div class="actions" style="display:flex;flex-wrap:wrap;gap:6px">'+
+              [['all',t('Все','All'),rows.length],['review',t('На проверку','Review'),items.length],['ai',t('С оценкой ИИ','AI scored'),rows.filter(x=>Number.isInteger(x.score)).length]].map(([key,label,size])=>'<button type="button" data-mode="'+key+'" aria-pressed="'+(mode===key)+'" '+(mode===key?'disabled':'')+'>'+label+' · '+size+'</button>').join('')+'</div>'
+            const nav=()=>'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" data-step="-1" '+(index?'':'disabled')+'>'+t('Назад','Previous')+'</button><span>'+ (index+1)+' / '+pages+'</span><button type="button" data-step="1" '+(index+1<pages?'':'disabled')+'>'+t('Далее','Next')+'</button></div>'
+            list.innerHTML=controls()+nav()+visible.map(x=>card('<small>'+esc(labels[x.source]||'FL.ru')+' · '+(x.date?esc(new Date(x.date).toLocaleDateString(locale())):'—')+'</small><a style="overflow-wrap:anywhere" target="_blank" rel="noopener noreferrer" href="'+esc(x.url)+'">'+esc(x.title||t('Открыть оригинал','Open original'))+'</a><p>'+esc(x.budget||t('Бюджет не подтверждён','Budget unverified'))+'</p><small>'+
+              (Number.isInteger(x.score)?t('ИИ ','AI ')+x.score+'/100 · ':'')+
+              (x.match?t('Проверить условия, оплату и срок','Check terms, payment and deadline'):x.reason==='restricted'?t('Не подходит · вакансия или ограничения','Not suitable · position or restrictions'):x.reason==='stale'?t('Срок или актуальность не подтверждены','Expired or freshness unverified'):t('Вне отбора · проверьте оригинал','Outside shortlist · check original'))+'</small>')).join('')+(count>15?nav():'')
+            list.onclick=e=>{
+              const data=e.target?.dataset
+              if(data?.mode){mode=data.mode;show(0)}
+              else if(data?.step){show(index+Number(data.step));list.scrollIntoView?.({block:'start'})}
+            }
+          }
+          show(0)
           return
         }
         feed=importing?JSON.parse(await file.text()):await edge({action:'search',source,profile,team:space||null})

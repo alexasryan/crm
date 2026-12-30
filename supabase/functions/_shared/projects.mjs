@@ -79,6 +79,33 @@ export function contracts(data,now=Date.now()){
  }
  return rows
 }
+function publicList(name,body,page,active){
+ const urls={
+  fl:/^https:\/\/www\.fl\.ru\/projects\/\d{5,10}\/[a-z0-9_-]+\.html$/i,
+  'fh-rss':/^https:\/\/freelancehunt\.com\/en\/project\/[a-z0-9_-]{1,175}\/\d{1,11}\.html$/i,
+  'freelancer-rss':/^https:\/\/www\.freelancer\.com\/projects\/[a-z0-9_-]{1,65}\/[a-z0-9_-]{1,175}$/i,
+  jobicy:/^https:\/\/jobicy\.com\/jobs\/[a-z0-9-]{2,200}$/i
+ }
+ const clean=x=>String(x||'').replace(/<!\[CDATA\[|\]\]>/g,'').replace(/&(?:lt|gt);/gi,x=>x==='&lt;'?'<':'>').replace(/<[^>]*>|&(?:#\w+|\w+);|[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim()
+ const rows=page?page.jobs:Array.from(body.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi),m=>{
+  const field=k=>clean(m[1].match(new RegExp('<'+k+'\\b[^>]*>([\\s\\S]*?)</'+k+'>','i'))?.[1])
+  return {url:field('link'),jobTitle:field('title'),pubDate:field('pubDate'),jobDescription:field('description')}
+ })
+ const out=[]
+ for(const j of rows.slice(0,name==='fh-rss'?50:name==='freelancer-rss'?20:100)){
+  const url=String(j.url||'').replace(/\/$/,'')
+  if(!urls[name].test(url)||/\d{8}/.test(url.split('/').pop().replace(/^\d+-/,''))&&name!=='fh-rss')continue
+  const title=clean(j.jobTitle),bodyText=clean(j.jobDescription),s=title+' '+bodyText
+  const published=Date.parse(j.pubDate)
+  const date=Number.isFinite(published)?new Date(published).toISOString():null
+  const hidden=/@|https?:|www\.|t\.me|wa\.me|\d[\d ().+-]{6}|\b(?:whatsapp|telegram|email|skype)\b/i.test(title)
+  const budget=s.match(/(?:budget|бюджет|fixed fee)\s*:?\s*((?:[A-Z]{3}|[$€£₽])\s*\d{1,6}(?:[.,]\d{1,2})?(?:\s*[-–]\s*[$€£₽]?\s*\d{1,6})?(?:\s*(?:USD|EUR|UAH|RUB|GBP|AUD|CAD|INR))?|\d{1,6}\s*(?:USD|EUR|UAH|RUB|GBP|AUD|CAD|INR|руб|₽))/i)?.[1]||''
+  const reason=restricted.test(s)||/ваканси|зарплат|штат|hourly|salary|full.time|recurring/i.test(s)?'restricted':
+    !date||published>Date.now()||Date.now()-published>=604800000||j.expiryDate!=null&&!(Date.parse(j.expiryDate)>Date.now())||active?.get(j.id)==='closed'?'stale':'other'
+  out.push({source:name,url,date,title:hidden?null:title.slice(0,180),budget,reason})
+ }
+ return out
+}
 export async function projects(source,request,subset){
  const names=source==='all'?Object.keys(endpoints).filter(k=>!Array.isArray(subset)||subset.includes(k)):[source]
  const parts=await Promise.all(names.map(async name=>{
@@ -108,14 +135,18 @@ export async function projects(source,request,subset){
    const page=name==='jobicy'?JSON.parse(body):null
    let rows=name==='fl'?parseJobs(body):page?contracts(page):legalRSS(body,name==='freelancer-rss')
    const checked=page?page.jobs.length:name!=='fl'?(body.match(/<item\b/gi)||[]).length:Math.min(100,body.split('<item>').length-1)
+   let active
    if(page&&rows.length){
     const ids=[...new Set(rows.map(x=>x.id))]
     const status=JSON.parse(await read(jobicy+'/status?ids='+ids.join(',')))
     if(status.success===false||!Array.isArray(status.jobs)||status.jobs.length!==ids.length)throw Error()
+    active=new Map(status.jobs.map(x=>[x.id,x.status]))
     rows=rows.filter(x=>status.jobs.some(y=>y.id===x.id&&y.status==='active'))
    }
-   return {name,checked,jobs:rows.filter(j=>!restricted.test(j.title+' '+j.evidence)).map(j=>({...j,source:name}))}
+   const listings=publicList(name,body,page,active)
+   const eligible=new Set(listings.filter(x=>x.reason==='other').map(x=>x.url))
+   return {name,checked,listings,jobs:rows.filter(j=>eligible.has(j.url.replace(/\/$/,''))).filter(j=>!restricted.test(j.title+' '+j.evidence)).map(j=>({...j,source:name}))}
   }catch(code){return {name,error:[403,429].includes(code)?code:502}}
  }))
- return {checked:Object.fromEntries(parts.filter(p=>!p.error).map(p=>[p.name,p.checked])),jobs:[...new Map(parts.flatMap(p=>p.jobs||[]).map(j=>[j.url,j])).values()],errors:Object.fromEntries(parts.filter(p=>p.error).map(p=>[p.name,p.error]))}
+ return {listings:[...new Map(parts.flatMap(p=>p.listings||[]).map(x=>[x.url,x])).values()],checked:Object.fromEntries(parts.filter(p=>!p.error).map(p=>[p.name,p.checked])),jobs:[...new Map(parts.flatMap(p=>p.jobs||[]).map(j=>[j.url,j])).values()],errors:Object.fromEntries(parts.filter(p=>p.error).map(p=>[p.name,p.error]))}
 }

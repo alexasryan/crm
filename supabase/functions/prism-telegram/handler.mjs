@@ -1,6 +1,7 @@
+import {scorePublic} from '../_shared/public-ai.mjs'
 import {projects} from '../_shared/projects.mjs'
 const keys={inline_keyboard:[['Юридические заказы','law'],['Гражданство Армении','armenia'],['Статус поиска','status']].map(([text,callback_data])=>[{text,callback_data}])}
-async function buttons(update,authorize,request,token){
+async function buttons(update,authorize,request,token,env){
  const c=update.callback_query,m=c?c.message:update.message,user=c?c.from:m?.from,chat=m?.chat?.id
  if(!Number.isSafeInteger(chat)||chat<=0||m.chat.type!=='private'||user?.id!==chat||user.is_bot!==false||
     !Number.isSafeInteger(update.update_id)||update.edited_message||m.forward_origin||
@@ -32,7 +33,13 @@ async function buttons(update,authorize,request,token){
     const entries=[...found]
     const first=[...new Map(entries.map(x=>[new URL(x[0]).hostname,x])).values()]
     entries.splice(0,entries.length,...first,...entries.filter(x=>!first.includes(x)))
-    for(const [url,date] of entries.slice(0,5))links+='\n'+date+' · '+url
+    const selected=entries.slice(0,5).map(([url])=>jobs.find(j=>j.url===url))
+    const ai=await scorePublic(selected,p.cmd,{verifiedBot:true,chat:p.chat},env,request)
+    if(selected.length)links+='\nИИ · '+({ok:'оценка приоритета',off:'выключен',busy:'занят',limited:'лимит провайдера до '+ai.until,price:'тариф не подтверждён',unavailable:'недоступен',empty:'нет подходящих заявок'})[ai.status]
+    for(const [url,date] of entries.slice(0,5)){
+      const score=selected.find(j=>j.url===url)?.aiScore
+      links+='\n'+date+(Number.isInteger(score)?' · ИИ '+score+'/100':'')+' · '+url
+    }
    }
   }catch{result='error'}
  }
@@ -91,7 +98,7 @@ export async function telegram(req,env,request=fetch){
   try{
     let payload={},direct=false
     if(!dispatch){
-      if(update?.callback_query||/^\/(start|menu)(@KonturTriadaBot)?$/i.test(update?.message?.text||''))return await buttons(update,p=>rpc('buttons',p),request,token)
+      if(update?.callback_query||/^\/(start|menu)(@KonturTriadaBot)?$/i.test(update?.message?.text||''))return await buttons(update,p=>rpc('buttons',p),request,token,env)
       const edited=update?.edited_message!=null
       if(edited&&update.message!=null)return done(400)
       const m=edited?update.edited_message:update?.message,id=m?.chat?.id

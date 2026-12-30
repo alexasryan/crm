@@ -53,6 +53,17 @@ export async function checkTelegram(db,a,b){
  const total=()=>query("select count(*)::int v from prism.tg_outbox where category<>'test'")
  assert.equal((await intake(1,'Срочно оплачу юридическую помощь\n100 EUR\n'+new Date(Date.now()+86400000).toISOString().slice(0,16)+'Z')).status,204)
  assert.equal(await total(),0)
+ const gate=(who,chat,ticket=crypto.randomUUID(),wait=null)=>query("select public.public_ai_gate($1,$2,$3,$4) v",[who,chat,ticket,wait])
+ await assert.rejects(as('authenticated',a,()=>gate(a,null)))
+ await as('service_role',a,async()=>{
+  assert.equal(await gate(b,null),null)
+  assert.equal(await gate(a,'9999'),null)
+  const ticket=crypto.randomUUID()
+  assert.equal((await gate(a,'1234',ticket)).status,'ok')
+  assert.equal((await gate(a,null)).status,'busy')
+  await gate(a,null,ticket,new Date(Date.now()+60000).toISOString())
+  assert.equal((await gate(a,null)).status,'limited')
+ })
  // The singleton route masks unscoped updates in PGlite, which lacks safeupdate.
  const definition=await query("select pg_get_functiondef('prism.settings_v10(text,text)'::regprocedure) v")
  for(const value of [true,false]){

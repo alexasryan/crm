@@ -1,3 +1,4 @@
+import {scorePublic} from '../_shared/public-ai.mjs'
 import {projects} from '../_shared/projects.mjs'
 async function searchTed(request){
   const day=offset=>new Date(Date.now()+offset*86400000).toISOString().slice(0,10).replaceAll('-','')
@@ -23,20 +24,6 @@ async function searchTed(request){
   }
   return {ted,more:totalNoticeCount>notices.length}
 }
-const endpoint='https://api.tokenrouter.com/v1/chat/completions'
-const model='deepseek/deepseek-v4.1-flash-1214-free'
-// Only accept the reviewed zero base ratio and its output multiplier.
-function zeroRate(p){
-  if(p?.success!==true||!Array.isArray(p.data))return false
-  const rows=p.data.filter(x=>x.model_name===model)
-  const r=rows[0]
-  return rows.length===1 && r.quota_type===0 && r.model_price===0 && r.model_ratio===0 &&
-    r.completion_ratio===1 && r.completion_ratio_configured===false &&
-    r.supported_endpoint_types.includes('openai') &&
-    Object.keys(r).every(k=>["model_name","icon","tags","vendor_id","quota_type","model_ratio","model_price","owner_by","completion_ratio","enable_groups","supported_endpoint_types","completion_ratio_configured"].includes(k)) &&
-    [p.candidates_pricing,p.tiered_pricing,p.video_generation_pricing].every(x=>
-      x && typeof x==='object' && !Array.isArray(x) && !JSON.stringify(x).includes(model))
-}
 // Deploy with gateway JWT verification. Check the caller with Auth too.
 const origin='https://alexasryan.github.io'
 const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Cache-Control':'no-store'}
@@ -61,33 +48,14 @@ export async function handle(req,env,request=fetch){
       if(!check.ok)return reply({},403)
       if(await check.json()!==true)return reply({},429)
     }
-    if(action==='qualify'){
-      const key=env('PRISM_AI_API_KEY')
-      if(!key || env('PRISM_AI_FREE_APPROVED')!=='yes')return reply({error:'ai_off'},503)
-      // Closed vocabulary only. Never forward CRM text, names, IDs or raw replies.
-      if(!['law','armenia'].includes(profile)||!['none','call','price','declined','unclear'].includes(signal)||
-        !['title','description'].includes(match)||!['ru','en'].includes(language))return reply({},400)
-      const blocked=await reserve()
-      if(blocked)return blocked
-      const rates=await request('https://api.tokenrouter.com/api/pricing',{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000)})
-      if(!rates.ok||!zeroRate(await rates.json()))return reply({error:'rate_unverified'},503)
-      const response=await request(endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),
-        headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
-        body:JSON.stringify({model,max_tokens:900,messages:[
-          {role:'system',content:'Review a live UK tender. law means legal services, armenia means Armenian citizenship assistance. Only evidence is a keyword in title or description and a user-selected reply signal. In requested language explain fit, uncertainty and whether to involve a manager. Never infer a private need, promise results or suggest bypassing procurement. For declined recommend no contact. Return only JSON with score (integer 0-100), reason (short string), ready (boolean only true on explicit call request), draft (short English message for official tender channel, empty if declined).'},
-          {role:'user',content:JSON.stringify({profile,signal,match,language})}
-        ]})})
-      if(!response.ok)throw Error()
-      const result=await response.json()
-      if(result.model!==model)throw Error()
-      const {score,reason,ready,draft}=JSON.parse(result.choices[0].message.content)
-      if(!Number.isInteger(score)||score<0||score>100||typeof reason!=='string'||typeof ready!=='boolean'||typeof draft!=='string')throw Error()
-      return reply({score,reason:reason.slice(0,500),ready:ready&&signal==='call',draft:signal==='declined'?'':draft.slice(0,700)})
-    }
     if(action!=='search')return reply({},400)
     const blocked=await reserve()
     if(blocked)return blocked
-    if(['all','fl','jobicy','fh-rss','freelancer-rss'].includes(source))return reply(await projects(source,request,subset))
+    if(['all','fl','jobicy','fh-rss','freelancer-rss'].includes(source)){
+      const feed=await projects(source,request,subset)
+      feed.ai=await scorePublic(feed.jobs,profile,{user:caller.id,team},env,request)
+      return reply(feed)
+    }
     if(!['api','ted','both'].includes(source)||profile==='armenia')return reply({},400)
     async function uk(){
     const url=new URL('https://www.find-tender.service.gov.uk/api/1.0/ocdsReleasePackages')
