@@ -71,7 +71,8 @@ for(const lang of ['ru','en']){
   const target=dest?'Synthetic team':'Personal'
   const nodes={},buttons=[{},{},{},{}],signal={value:'none'},draft={},record={querySelectorAll:()=>buttons,
     querySelector:k=>k==='select'?signal:k==='textarea'?draft:{},lastElementChild:{}}
-  const fields={feed:{files:[]},source:{value:'api'},profile:{value:'law'},space:{add(){this.loaded=true},value:dest,selectedOptions:[{textContent:target}]}}
+  let picked=0
+  const fields={hot:{},feed:{files:[],click(){picked++}},source:{value:'fl'},profile:{value:'law'},space:{add(){this.loaded=true},value:dest,selectedOptions:[{textContent:target}]}}
   const form={elements:fields,querySelector:()=>({})}
   const root={isConnected:true,querySelector:()=>form,children:[{},{},{append(){}}]}
   const el=k=>k==='#prospects'?root:nodes[k]??={classList:{toggle(){}},close(){},lastElementChild:{lastElementChild:{remove(){}}},querySelectorAll:()=>[]}
@@ -88,7 +89,38 @@ for(const lang of ['ru','en']){
   ctx.go(13)
   for(let i=0;i<100&&!fields.space.loaded;i++)await new Promise(resolve=>setTimeout(resolve,5))
   assert.ok(root.innerHTML.includes(lang==='ru'?'Найти клиентов':'Find prospects'))
-  await form.onsubmit({preventDefault(){}})
+  assert.ok(!root.innerHTML.includes('value="ted"')&&!root.innerHTML.includes('value="api"'))
+  const invoke=ctx.supa.functions.invoke
+  const submit=()=>form.onsubmit({preventDefault(){}})
+  let sent
+  ctx.supa.functions.invoke=async(_,v)=>{sent=v.body;return {data:{jobs:[]}}}
+  await submit()
+  assert.equal(sent.source,'fl')
+  fields.profile.value='armenia'
+  form.onchange({target:fields.profile})
+  await submit()
+  assert.equal(sent.profile,'armenia')
+  assert.equal(sent.source,'fl')
+  fields.source.value='ru'
+  form.onchange({target:fields.source})
+  await submit()
+  assert.equal(picked,1)
+  let pending
+  form.requestSubmit=()=>{pending=submit()}
+  fields.hot.onclick()
+  await pending
+  assert.equal(fields.source.value,'fl')
+  assert.equal(picked,1)
+  for(const status of [401,403,429,502]){
+    ctx.supa.functions.invoke=async()=>({error:{context:{status}}})
+    await submit()
+    assert.ok(root.children[1].textContent.includes(String(status)))
+  }
+  ctx.supa.functions.invoke=invoke
+  fields.profile.value='law'
+  fields.source.value='api' // retained adapter regression, hidden in UI
+  form.onchange({target:fields.profile})
+  await submit()
   assert.ok(record.innerHTML.includes('000001-2026'))
   buttons[0].onclick()
   assert.ok(draft.value.includes('Example'))
