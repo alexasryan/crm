@@ -65,6 +65,9 @@ assert.equal((await (await request(review,'y')).json()).ready,true)
 assert.equal((await (await request({...review,signal:'declined'},'z')).json()).draft,'')
 assert.equal(calls,3)
 assert.equal((await request(review,'wrong')).status,502)
+const abroad={...job,title:'Contract review',evidence:'Looking for legal help',url:'https://www.upwork.com/jobs/~123456',country:'US',requiresLicense:false,replyOnPlatform:true,budget:150,currency:'USD'}
+assert.equal(leads.reviewedJobs([abroad,abroad],'contracts').length,1)
+for(const delta of [{url:abroad.url+'?x'},{requiresLicense:true},{replyOnPlatform:false},{budget:0},{title:'Licensed contract lawyer'},{verifiedAt:'2000-01-01'}])assert.equal(leads.reviewedJobs([{...abroad,...delta}],'contracts').length,0)
 export async function exercise({write,reopen,ui,team}){
 for(const lang of ['ru','en']){
   const dest=lang==='en'?team:''

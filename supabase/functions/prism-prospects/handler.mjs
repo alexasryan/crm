@@ -46,7 +46,7 @@ function zeroRate(p){
   if(p?.success!==true||!Array.isArray(p.data))return false
   const rows=p.data.filter(x=>x.model_name===model)
   const r=rows[0]
-  return rows.length===1 && r.quota_type===0 && r.model_price===0 && r.model_ratio===0 &&
+  return rows.length===1 && Array.isArray(r.enable_groups)&&r.enable_groups.includes('default') && r.quota_type===0 && r.model_price===0 && r.model_ratio===0 &&
     r.completion_ratio===1 && r.completion_ratio_configured===false &&
     r.supported_endpoint_types.includes('openai') &&
     Object.keys(r).every(k=>["model_name","icon","tags","vendor_id","quota_type","model_ratio","model_price","owner_by","completion_ratio","enable_groups","supported_endpoint_types","completion_ratio_configured"].includes(k)) &&
@@ -67,7 +67,7 @@ export async function handle(req,env,request=fetch){
     const user=await request(env('SUPABASE_URL')+'/auth/v1/user',{headers:{authorization,apikey:env('SUPABASE_ANON_KEY')},redirect:'error',signal:AbortSignal.timeout(5000)})
     const caller=user.ok && await user.json()
     if(!caller.id||!caller.email_confirmed_at)return reply({},401)
-    const {action,profile,signal,match,language,team=null,source="api"}=await req.json()
+    const {action,profile,signal,match,language,timing='unknown',budget='unknown',team=null,source="api"}=await req.json()
     if(team!==null && (typeof team!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(team)))return reply({},400)
     async function reserve(){
       const check=await request(env('SUPABASE_URL')+'/rest/v1/rpc/reserve_prospect',{
@@ -81,7 +81,7 @@ export async function handle(req,env,request=fetch){
       const key=env('PRISM_AI_API_KEY')
       if(!key || env('PRISM_AI_FREE_APPROVED')!=='yes')return reply({error:'ai_off'},503)
       // Closed vocabulary only. Never forward CRM text, names, IDs or raw replies.
-      if(!['law','armenia'].includes(profile)||!['none','call','price','declined','unclear'].includes(signal)||
+      if(!['law','armenia','contracts','research','compliance'].includes(profile)||!['soon','later','unknown'].includes(timing)||!['listed','unknown'].includes(budget)||!['none','call','price','declined','unclear'].includes(signal)||
         !['title','description'].includes(match)||!['ru','en'].includes(language))return reply({},400)
       const blocked=await reserve()
       if(blocked)return blocked
@@ -90,8 +90,8 @@ export async function handle(req,env,request=fetch){
       const response=await request(endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),
         headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
         body:JSON.stringify({model,max_tokens:900,messages:[
-          {role:'system',content:'Review a live UK tender. law means legal services, armenia means Armenian citizenship assistance. Only evidence is a keyword in title or description and a user-selected reply signal. In requested language explain fit, uncertainty and whether to involve a manager. Never infer a private need, promise results or suggest bypassing procurement. For declined recommend no contact. Return only JSON with score (integer 0-100), reason (short string), ready (boolean only true on explicit call request), draft (short English message for official tender channel, empty if declined).'},
-          {role:'user',content:JSON.stringify({profile,signal,match,language})}
+          {role:'system',content:'Assess freelance project fit from anonymized categorical signals only. compliance means Russian law. Armenia means Armenian citizenship service. soon means deadline within 24h, listed budget does not prove payment. Explain uncertainty, urgency and qualification checks in requested language. No invented facts or eligibility promises. JSON only with score integer 0-100, reason short string, ready boolean true only on explicit call request, draft short neutral platform-only question or empty if declined.'},
+          {role:'user',content:JSON.stringify({profile,signal,match,language,timing,budget})}
         ]})})
       if(!response.ok)throw Error()
       const result=await response.json()

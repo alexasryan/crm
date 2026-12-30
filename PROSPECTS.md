@@ -13,3 +13,9 @@ FL.ru · https://www.fl.ru/rss/?subcategory=120&category=13 · public legal proj
     [{"url":"https://www.fl.ru/projects/123456/example.html","title":"Название","country":"RU","kind":"project","active":true,"date":"YYYY-MM-DDTHH:mm:ssZ","verifiedAt":"YYYY-MM-DDTHH:mm:ssZ","end":"YYYY-MM-DDTHH:mm:ssZ","evidence":"Цитата о найме и оплате","budget":1000,"currency":"RUB"}]
 
 Manual import requires original URL, title, publication and deadline, verification within 24 hours, explicit hiring intent and payment evidence. Budget and currency optional. Only respond on FL.ru. Shortlist and skips are temporary. The hot count is for the reviewed import only.
+
+
+## International manual review (staging)
+FL.ru is the only live freelance feed. Upwork (OAuth), Freelancer (permission required), Weblancer (feed unverified) and forums are disconnected. No automatic applications or polling. Only respond on the original platform.
+For international imports use the JSON array above with country (two uppercase letters), budget > 0, currency USD/EUR/AMD/RUB, replyOnPlatform true and requiresLicense false. Use the original HTTPS www.upwork.com/jobs/<slug>, www.freelancer.com/projects/<category>/<slug> or www.weblancer.net/freelance/<category>/<slug>/ without query strings. Verify on site within 24h, publication within 7 days, future deadline. Checks rely on importer attestations; confirm eligibility, language and availability manually. Do not import personal details.
+Leave PRISM_AI_FREE_APPROVED off pending independent account quota and price verification. Optional assessment receives only service, match location, language, reply category, deadline bucket and budget presence. It cannot verify content, eligibility or payment.

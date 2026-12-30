@@ -21,25 +21,35 @@ function shortlist(releases, profile, now=Date.now()) {
   }
   return [...seen.values()].sort((a,b)=>b.score-a.score).slice(0,40)
 }
+function permitted(text,profile){
+ if(/licensed|licen[cs]e required|admitted to|bar admission|member of the bar|qualified solicitor|attorney required|local counsel|must be certified|адвокат|лицензи|аттестац|արտոնագ|լիցենզի|full.time|vacancy|штат|ваканси|оплатите доступ|deposit|предоплата исполнител/i.test(text))return false
+ const am=/гражданств[аоуе] армении|citizenship of armenia|armenian (citizenship|repatriation)|հայաստանի քաղաքացիություն|ՀՀ քաղաքացիություն/i.test(text)
+ if(am||profile==='armenia')return am&&profile==='armenia'
+ const terms={contracts:/contract|agreement|договор|պայմանագիր/i,research:/legal research|правов.{0,6} исследован|իրավական հետազոտ/i,compliance:/russian (law|compliance)|комплаенс|152-фз|российск.{0,5} прав|ՌԴ օրենսդրություն/i}
+ return profile==='law'||!!terms[profile]?.test(text)
+}
 function reviewedJobs(entries,profile,now=Date.now()){
   if(!Array.isArray(entries)||entries.length>100)throw Error()
   const rows=new Map()
   for(const j of entries){
     const {url,title,date,end,evidence,budget='',currency=''}=j
-    if(typeof url!=='string'||!/^https:\/\/www\.fl\.ru\/projects\/\d{5,10}\/[a-z0-9_-]+\.html$/.test(url)||
+    const international=typeof url==='string'&&url.length<=350&&/^https:\/\/www\.(upwork\.com\/jobs\/[a-zA-Z0-9_~-]+|freelancer\.com\/projects\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+|weblancer\.net\/freelance\/[a-z0-9-]+\/[a-z0-9-]+\/?)$/.test(url)
+    if(international&&(!/^[A-Z]{2}$/.test(j.country)||j.replyOnPlatform!==true||j.requiresLicense!==false||!budget))continue
+    if(typeof url!=='string'||!international&&!/^https:\/\/www\.fl\.ru\/projects\/\d{5,10}\/[a-z0-9_-]+\.html$/.test(url)||
       typeof title!=='string'||!title.trim()||title.length>120||typeof evidence!=='string'||evidence.length>500||
-      j.active!==true||j.kind!=='project'||j.country!=='RU'||!Number.isFinite(Date.parse(date))||
+      j.active!==true||j.kind!=='project'||!international&&j.country!=='RU'||!Number.isFinite(Date.parse(date))||
       !/T.*(Z|[+-]\d\d:\d\d)$/.test(date)||Date.parse(date)>now||now-Date.parse(date)>7*86400000||
-      !(Date.parse(end)>now)||!(Date.parse(j.verifiedAt)<=now&&now-Date.parse(j.verifiedAt)<86400000)||
+      !(Date.parse(end)>now)||!(Date.parse(j.verifiedAt)>=Date.parse(date)&&Date.parse(j.verifiedAt)<=now&&now-Date.parse(j.verifiedAt)<86400000)||
       (budget!==''&&(!Number.isFinite(budget)||budget<=0||!['RUB','USD','EUR','AMD'].includes(currency))))continue
     const s=title+' '+evidence
+    if(!permitted(s,profile))continue
     if(/ваканси|штат|зарплат|депозит|подписк|платный доступ|предлагаю|не готов|бесплат|резюме|job vacancy|deposit|for free|@|\+?\d[\d ()-]{8}/i.test(s))continue
     const paid=/готов[аы]? (заплатить|оплатить|нанять)|ищу платн|оплачу|will pay|ready to hire|պատրաստ եմ վճարել/i.test(evidence)
     const hire=/ищу|нужен|нужна|требуется|looking for|փնտրում եմ/i.test(evidence)
-    const citizenship=/гражданств[аоуе] (армении|ра\b)|armenian citizenship|citizenship of armenia|հայաստանի քաղաքացիություն/i.test(s)
-    if(!(paid||(hire&&budget>0))||citizenship!==(profile==='armenia')||
-      (!citizenship&&!/юрист|правов|договор|арбитраж|претензи|иск[аоу ]|lawyer|legal|փաստաբան/i.test(s)))continue
-    rows.set(url,{url,title,name:title.slice(0,100),date,end,evidence,job:true,hot:citizenship&&now-Date.parse(date)<=48*3600000,
+    const citizenship=profile==='armenia'
+    if(!(paid||(hire&&budget>0))||
+      (!citizenship&&!/юрист|правов|договор|арбитраж|претензи|иск[аоу ]|lawyer|legal|contract|agreement|compliance|комплаенс|152-фз|իրավական|պայմանագիր|փաստաբան/i.test(s)))continue
+    rows.set(url,{url,title,name:title.slice(0,100),date,end,evidence,job:true,locale:/[Ա-ֆ]/.test(evidence)?'HY':/[а-яё]/i.test(evidence)?'RU':'EN',platform:url.split('/')[2]+' · '+j.country,hot:citizenship&&now-Date.parse(date)<=48*3600000,
       price:budget?budget+' '+currency:''})
   }
   return [...rows.values()].sort((a,b)=>Number(b.hot)-Number(a.hot))
@@ -69,8 +79,8 @@ const Prospects=(()=>{
   }
   const sources=[
     ['FL.ru','RU · RSS','https://www.fl.ru/rss/?subcategory=120&category=13','Публичные разовые проекты · только отклик на площадке','Public projects · reply only on platform'],
-    ['Find a Tender','UK · EN · API','https://www.find-tender.service.gov.uk/Developer/Documentation','Тендеры · вручную','Tenders · manual'],
-    ['TED','EU · API','https://docs.ted.europa.eu/api/latest/search.html','Тендеры · вручную','Tenders · manual'],
+
+
     ['Reddit · LinkedIn','—','','Нет разрешения на коммерческий сбор','No commercial collection approval'],
     ['Pravoved · HH · Upwork · Kwork','—','','Нет подключённого источника заказов','No project feed connected']
   ]
@@ -121,11 +131,12 @@ const Prospects=(()=>{
     const identity=account
     const live=()=>root.isConnected && page===13 && ready && cloud && account===identity
     root.innerHTML=card(`<form class="stack">
-      <label>${t('Услуга','Service')}<select name="profile"><option value="law">${t('Юридические услуги','Legal services')}</option><option value="armenia">${t('Гражданство Армении','Armenian citizenship')}</option></select></label>
-      <label>${t('Источник','Source')}<select name="source"><option value="fl">FL.ru · RSS · RU</option><option value="ru">${t('Россия · заказы FL.ru · импорт','Russia · FL.ru projects · import')}</option></select></label>
+      <label>${t('Услуга','Service')}<select name="profile"><option value="law">${t('Юридические услуги','Legal services')}</option><option value="armenia">${t('Гражданство Армении','Armenian citizenship')}</option><option value="contracts">${t('Договоры','Contracts')}</option><option value="research">${t('Правовые исследования','Legal research')}</option><option value="compliance">Russian compliance</option></select></label>
+      <label>${t('Источник','Source')}<select name="source"><option value="fl">FL.ru · RSS · RU</option><option value="ru">${t('Импорт · РФ, Европа, США и другие страны','Import · Russia, Europe, US and worldwide')}</option></select></label>
+      <small>${t('Не подключены · ручной поиск и проверка требований к квалификации','Disconnected · search manually and verify qualifications')} · <a target="_blank" rel="noreferrer" href="https://www.upwork.com/freelance-jobs/legal-research/">Upwork</a> · <a target="_blank" rel="noreferrer" href="https://www.freelancer.com/jobs/legal-research/">Freelancer</a> · <a target="_blank" rel="noreferrer" href="https://www.weblancer.net/freelance/">Weblancer</a></small>
       <input type="file" accept=".json" name="feed" hidden aria-label="JSON">
       <button type="button" name="hot">${t('Проверить свежие · гражданство Армении','Check recent · Armenian citizenship')} · 48 h</button>
-      <small>${t('Только фриланс на FL.ru. Проверьте заказ на площадке перед импортом.','FL.ru freelance projects only. Verify each project before import.')}</small>
+      <small>${t('RSS только FL.ru. Импорт также с Upwork, Freelancer и Weblancer. Проверьте заказ на площадке перед импортом.','RSS only for FL.ru. Import also supports Upwork, Freelancer and Weblancer. Verify each project before import.')}</small>
       <a href="PROSPECTS.md" target="_blank" rel="noopener">${t('Формат импорта JSON','JSON import format')}</a>
       <label>${t('Куда добавить контакт','Add contact to')}<select name="space"><option value="">${tr('Personal')}</option></select></label>
       <small role="status"></small>
@@ -195,7 +206,7 @@ const Prospects=(()=>{
         if(!current())return
         if(source==='fl'){
           const items=feed.jobs.filter(j=>(!hotOnly||(Date.parse(j.date)<=Date.now()&&Date.now()-Date.parse(j.date)<=172800000))&&/^https:\/\/www\.fl\.ru\/projects\/\d+\/[a-z0-9_-]+\.html$/.test(j.url)&&
-            /гражданств[аоуе] армении|citizenship of armenia|armenian citizenship|հայաստանի քաղաքացիություն/i.test(j.title+' '+j.evidence)===(profile==='armenia'))
+            permitted(j.title+' '+j.evidence,profile))
           status.textContent=t('RSS · проверить оплату и доступность на FL.ru. Подтверждённых горячих · 0. На проверку','RSS · verify payment and availability on FL.ru. Verified hot · 0. Review')+' · '+items.length+(updated?' · '+t('Обновлено','Updated')+' '+new Date(updated).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'')
           list.innerHTML=items.map(j=>card('<a target="_blank" rel="noopener noreferrer" href="'+esc(j.url)+'">'+esc(j.title)+'</a><p>'+esc(j.date)+'</p><p>'+esc(j.evidence)+'</p><small>'+t('Бюджет и срок не подтверждены. Отклик только на площадке. После проверки используйте импорт.','Budget and deadline unverified. Respond on-platform only. Import after verification.')+'</small>')).join('')
           return
@@ -226,13 +237,13 @@ const Prospects=(()=>{
         for(const x of rows){
           const item=document.createElement('div')
           item.className='card stack'
-          item.innerHTML=`<small>${x.job?(x.hot?'🔥 ':'')+(profile==='armenia'?t('Заявка на гражданство Армении','Armenian citizenship request'):t('Юридическая подработка','Legal project'))+' · FL.ru · '+esc(x.price||t('Бюджет не указан','Budget not stated')):x.cpv?'TED · '+x.country:'UK · Find a Tender'}</small><h2>${esc(x.name)}</h2><a href="${x.url}" target="_blank" rel="noopener noreferrer">${esc(x.date)} · ${esc(x.title)}</a>
+          item.innerHTML=`<small>${x.job?(x.hot?'🔥 ':'')+(profile==='armenia'?t('Заявка на гражданство Армении','Armenian citizenship request'):t('Юридическая подработка','Legal project'))+' · '+esc(x.platform)+' · '+esc(x.price||t('Бюджет не указан','Budget not stated')):x.cpv?'TED · '+x.country:'UK · Find a Tender'}</small><h2>${esc(x.name)}</h2><a href="${x.url}" target="_blank" rel="noopener noreferrer">${esc(x.date)} · ${esc(x.title)}</a>
           <p>${esc(x.evidence)}</p><small>${t('Срок','Deadline')} · ${new Date(x.end).toLocaleString(locale())}</small>
-          <p>${x.cpv?t('Проверьте юридический лот и его срок','Verify the legal lot and its deadline'):x.job?t('Отклик только на FL.ru','Respond only on FL.ru'):t('Оценка по правилам','Rule score')+' · '+x.score+'/100'}</p>
+          <p>${x.cpv?t('Проверьте юридический лот и его срок','Verify the legal lot and its deadline'):x.job?t('Отклик только на площадке','Respond on platform only'):t('Оценка по правилам','Rule score')+' · '+x.score+'/100'}</p>
           <small>${x.job?t('Проверьте активность заказа','Check that the project is open'):t('Сверьте оригинал и используйте только указанный там канал закупки.','Verify the original and use only its designated procurement channel.')}</small>
           <label>${t('Ответ · вручную','Reply · manual')}<select>
           <option value="none">${t('Нет ответа','No reply')}</option><option value="price">${t('Запрос цены','Price request')}</option><option value="call">${t('Просят звонок','Call requested')}</option><option value="unclear">${t('Неясно','Unclear')}</option><option value="declined">${t('Отказ','Declined')}</option></select></label>
-          <button>${t('Подготовить черновик','Prepare draft')} · ${x.job?"RU":"EN"}</button>
+          <button>${t('Подготовить черновик','Prepare draft')} · ${x.job?x.locale:"EN"}</button>
           <button>${t('Оценить с ИИ','AI review')}</button><p role="status"></p>
           <label>${t('Черновик · не отправляется','Draft · never sent')}<textarea rows="4"></textarea></label>
           <button class="primary">${t('Добавить контакт','Add contact')} · ${esc(target)}</button>
@@ -241,23 +252,24 @@ const Prospects=(()=>{
           cards.push([item,x.country])
           const [prepare,ai,accept,skip]=item.querySelectorAll('button')
           const signal=item.querySelector('select'),draft=item.querySelector('textarea'),review=item.querySelector('p[role]'),state=item.lastElementChild
-          ai.hidden=true
+          ai.hidden=!x.job
+          ai.textContent=t('Оценить при подключённом ИИ','Review if AI enabled')
           let reason=''
           signal.onchange=()=>{
             reason=review.textContent=draft.value=''
             prepare.disabled=signal.value==='declined'
           }
           prepare.onclick=()=>{
-            if(x.job){draft.value='Здравствуйте! Готов обсудить задачу «'+x.title+'». Уточните, пожалуйста, объём работы и ожидаемый результат.';return}
+            if(x.job){draft.value=x.locale==='HY'?'Բարև Ձեզ։ Խնդրում եմ հստակեցնել աշխատանքի ծավալը և ակնկալվող արդյունքը։':x.locale==='EN'?'Hello, could you clarify the scope and expected deliverable for this project?':'Здравствуйте! Готов обсудить задачу «'+x.title+'». Уточните, пожалуйста, объём работы и ожидаемый результат.';return}
             draft.value='Hello '+x.name+' team, regarding “'+x.title+'”, '+
               ({none:'could you confirm the process for submitting a proposal?',price:'could you confirm the required pricing format?',call:'what time would suit you for a call within the permitted process?',unclear:'could you clarify the scope required?'}[signal.value]||'')
           }
           ai.onclick=async()=>{
             if(!current()||ai.disabled)return
-            if(!confirm(t('Передать TokenRouter только категории услуги, совпадения, языка и ответа?','Share only service, match, language and reply categories with TokenRouter?')))return
+            if(!confirm(t('Передать TokenRouter только категории услуги, совпадения, языка, срока, наличия бюджета и ответа?','Share only service, match, language, deadline, budget presence and reply categories with TokenRouter?')))return
             ai.disabled=signal.disabled=accept.disabled=true
             try{
-              const r=await edge({action:'qualify',team:space||null,signal:signal.value,profile,language:lang,match:x.score===90?'title':'description'})
+              const r=await edge({action:'qualify',team:space||null,signal:signal.value,profile,language:lang,match:permitted(x.title,profile)?'title':'description',timing:Date.parse(x.end)-Date.now()<86400000?'soon':'later',budget:x.price?'listed':'unknown'})
               reason='AI · '+r.score+'/100 · '+r.reason+(r.ready?t(' · Передать менеджеру',' · Refer to manager'):'')
               review.textContent=reason
               draft.value=r.draft
