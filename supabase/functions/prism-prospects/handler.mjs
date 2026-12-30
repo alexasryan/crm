@@ -53,6 +53,10 @@ export async function handle(req,env,request=fetch){
     if(!caller.id||!caller.email_confirmed_at)return reply({},401)
     const {action,profile,signal,match,language,team=null,source="api"}=await req.json()
     if(team!==null && (typeof team!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(team)))return reply({},400)
+    const personal=team===null&&caller.id===env('PRISM_PROJECT_OWNER_ID')&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(caller.id)
+    const enabled=personal?Object.keys(markets).filter(k=>env(markets[k].approval)==='read-approved'&&!!env(markets[k].secret)):[]
+    if(action==='sources')return reply({enabled})
+    if(action==='search'&&Object.hasOwn(markets,source)&&!enabled.includes(source))return reply({},403)
     async function reserve(){
       const check=await request(env('SUPABASE_URL')+'/rest/v1/rpc/reserve_prospect',{
         method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
@@ -87,6 +91,18 @@ export async function handle(req,env,request=fetch){
     if(action!=='search')return reply({},400)
     const blocked=await reserve()
     if(blocked)return blocked
+    if(enabled.includes(source)||source==='all'&&enabled.length){
+      const selected=source==='all'?enabled:[source]
+      const [result,...extra]=await Promise.all([
+        source==='all'?projects(source,request):{jobs:[],checked:{},errors:{}},
+        ...selected.map(k=>readMarket(k,env,request))
+      ])
+      for(const part of extra){
+        if(part.error)result.errors[part.source]=part.error
+        else {result.checked[part.source]=part.checked;result.jobs.push(...part.jobs)}
+      }
+      return reply(result)
+    }
     if(['all','fl','jobicy'].includes(source))return reply(await projects(source,request))
     if(!['api','ted','both'].includes(source)||profile==='armenia')return reply({},400)
     async function uk(){
@@ -111,4 +127,71 @@ export async function handle(req,env,request=fetch){
     if(data.failed.length===names.length)throw Error()
     return reply(data)
   }catch{return reply({error:'unavailable'},502)}
+}
+
+// No user-controlled URLs, filters, authorization headers, or employer data.
+const markets={
+ freelancehunt:{approval:'PRISM_FH_ACCESS',secret:'PRISM_FH_TOKEN',url:'https://api.freelancehunt.com/v2/projects'},
+ freelancer:{approval:'PRISM_FREELANCER_ACCESS',secret:'PRISM_FREELANCER_OAUTH',url:'https://www.freelancer.com/api/projects/0.1/projects/active/?query=legal&limit=20&offset=0'}
+}
+const backoff=new Map()
+async function readMarket(source,env,request){
+ const cfg=markets[source],hunt=source==='freelancehunt'
+ if(backoff.get(source)>Date.now())return {source,error:429}
+ try{
+  const key=env(cfg.secret)
+  if(!key||/\s/.test(key))return {source,error:401}
+  const r=await request(cfg.url,{method:'GET',redirect:'error',signal:AbortSignal.timeout(6000),
+   headers:hunt?{Authorization:'Bearer '+key,Accept:'application/json'}:{'Freelancer-OAuth-V1':key,Accept:'application/json'}})
+  if(r.status===429){
+   const wait=r.headers.get('retry-after')
+   backoff.set(source,Math.max(Date.now()+60000,(/^\d+$/.test(wait)?Date.now()+Number(wait)*1000:Date.parse(wait))||0))
+  }
+  if(!r.ok)return {source,error:[401,403,429].includes(r.status)?r.status:502}
+  const reader=r.body.getReader(),decoder=new TextDecoder()
+  let raw='',size=0
+  while(true){
+   const {done,value}=await reader.read()
+   if(done)break
+   if((size+=value.length)>1500000){await reader.cancel();throw Error()}
+   raw+=decoder.decode(value,{stream:true})
+  }
+  const json=JSON.parse(raw+decoder.decode())
+  const rows=hunt?json.data:json.result?.projects
+  if(!Array.isArray(rows)||rows.length>100||!hunt&&json.status!=='success')throw Error()
+  const jobs=new Map(),now=Date.now()
+  for(const row of rows){
+   const x=hunt?row.attributes:row
+   if(!x||!Number.isSafeInteger(row.id)||row.id<=0||!x.status)throw Error()
+   if(hunt?(!Number.isInteger(x.status.id)||!('published_at' in x)||!('expired_at' in x)):
+      (typeof x.status!=='string'||!('time_submitted' in x)||!('time_end' in x)))throw Error()
+   if(hunt?(x.status.id!==11||x.is_only_for_plus||x.is_hidden):
+      (x.status!=='active'||x.type!=='fixed'||x.deleted||x.is_private||x.is_contest||x.is_local||x.award_status==='awarded'))continue
+   const time=hunt?Date.parse(x.published_at):x.time_submitted*1000
+   const expiry=hunt?Date.parse(x.expired_at):x.time_end*1000
+   if(!Number.isFinite(time)||time>now||now-time>=604800000||!Number.isFinite(expiry)||expiry<=now)continue
+   const budget=hunt?x.budget?.amount:x.budget?.minimum,unit=hunt?x.budget?.currency:x.currency?.code
+   if(!Number.isFinite(budget)||budget<=0||budget>1e8||!['USD','EUR','GBP','UAH','AMD','PLN','CAD','AUD','INR','RUB'].includes(unit))continue
+   const url=hunt?row.links?.self?.web:'https://www.freelancer.com/projects/'+x.seo_url
+   if(!url||!hunt&&typeof x.seo_url!=='string')throw Error()
+   if(typeof url!=='string'||url.length>230||/\d{8}/.test(url.split('/').at(-2)))continue
+   if(hunt?(!/^https:\/\/freelancehunt\.com\/(?:ua\/|en\/|pl\/)?project\/[a-z0-9_-]+\/\d+\.html$/.test(url)||!url.endsWith('/'+row.id+'.html')):
+     !/^https:\/\/www\.freelancer\.com\/projects\/[a-z0-9_-]+\/[a-z0-9_-]+$/i.test(url))continue
+   const body=hunt?x.description:(x.description||x.preview_description)
+   if(typeof body!=='string'||!body.trim())continue
+   if(/@|https?:|\d[\d ()+-]{8}|\b(?:private|confidential|nda)\b/i.test(body))continue
+   const s=String(hunt?x.name:x.title)+' '+body
+   if(/licensed|licen[cs]e required|bar admission|admitted to|solicitor|attorney|local counsel|certified|адвокат|лицензи|ліцензі|լիցենզի|штат|вакан|депозит|full.time|part.time|ongoing|recurring|deposit|unpaid|hourly|pro bono|salary|weekly|monthly|subscription|permanent/i.test(s))continue
+   const title=[
+    ['Armenian citizenship',/armenian citizenship|citizenship of armenia|гражданств[аоуе] армении|громадянств[ао] вірменії|հայաստանի քաղաքացիություն/i],
+    ['Russian compliance',/russian (law|compliance)|российск.{0,5} прав|комплаенс|ՌԴ օրենսդրություն/i],
+    ['Legal research',/legal research|правов.{0,6} исследован|правов.{0,6} досліджен|իրավական հետազոտ/i],
+    ['Contract review',/contract (drafting|review)|(?:draft|review)(?:ing)? (?:a |the )?(?:contract|agreement)|договор|договір|պայմանագիր/i]
+   ].find(([,pattern])=>pattern.test(s))?.[0]
+   if(!title)continue
+   jobs.set(url,{source,url,title,date:new Date(time).toISOString(),expires:new Date(expiry).toISOString(),
+     evidence:(hunt?'':'≥ ')+budget+' '+unit+' · '+new Date(expiry).toISOString().slice(0,10)})
+  }
+  return {source,checked:rows.length,jobs:[...jobs.values()]}
+ }catch{return {source,error:502}}
 }

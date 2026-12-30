@@ -147,3 +147,48 @@ for(const lang of ['ru','en']){
 console.log('PASS prospects, RU/EN entry, consent, dedupe, provider denial, isolation of AI payload, no send')
 
 }
+
+{
+ const owner='00000000-0000-4000-8000-000000000001',other=owner.slice(0,-1)+'2'
+ const now=Math.floor(Date.now()/1000),future=new Date(Date.now()+86400000).toISOString()
+ const marker='SyntheticPrivate'
+ for(const source of ['freelancehunt','freelancer']){
+  const hunt=source==='freelancehunt'
+  let calls=0
+  const cfg={PRISM_PROJECT_OWNER_ID:owner,PRISM_FH_ACCESS:'read-approved',PRISM_FREELANCER_ACCESS:'read-approved',PRISM_FH_TOKEN:marker,PRISM_FREELANCER_OAUTH:marker}
+  async function probe({id=owner,team=null,allowed=true,active=true,status=200,action='search',confirmed=true}={}){
+   return handle(new Request('https://example.org',{method:'POST',headers:{origin:'https://alexasryan.github.io',authorization:'Bearer synthetic'},body:JSON.stringify({action,team,source})}),
+    k=>!active&&k.endsWith('ACCESS')?'':cfg[k],async(u,o)=>{
+     if(u.endsWith('/auth/v1/user'))return Response.json({id,email_confirmed_at:confirmed?'today':null})
+     if(u.endsWith('/rpc/reserve_prospect'))return Response.json(allowed)
+     calls++
+     assert.equal(o.method,'GET');assert.equal(o.redirect,'error')
+     assert.equal(o.headers[hunt?'Authorization':'Freelancer-OAuth-V1'],hunt?'Bearer '+marker:marker)
+     assert.ok(u.startsWith(hunt?'https://api.freelancehunt.com/v2/projects':'https://www.freelancer.com/api/projects/0.1/projects/active/?query=legal'))
+     if(status!==200)return Response.json({detail:marker},{status})
+     const data=[{}, {budget:null},{status:hunt?{id:21}:'closed'},{published_at:'2000-01-01',time_submitted:1},{expired_at:'2000-01-01',time_end:1},{description:'Licensed attorney only'},{type:'hourly',is_only_for_plus:true}].map((delta,i)=>{
+       const id=123+i
+       return hunt?{id,attributes:{name:'Contract review',description:marker,budget:{amount:200,currency:'UAH'},status:{id:11},published_at:fixture.date,expired_at:future,...delta},links:{self:{web:'https://freelancehunt.com/project/example/'+id+'.html'}}}:
+        {id,title:'Contract review',description:marker,budget:{minimum:250},currency:{code:'USD'},status:'active',type:'fixed',time_submitted:now,time_end:now+86400,seo_url:'legal/example-'+id,...delta}
+     })
+     return Response.json(hunt?{data}:{status:'success',result:{projects:data}})
+    })
+  }
+  assert.deepEqual((await (await probe({action:'sources',id:other})).json()).enabled,[])
+  for(const params of [{id:other},{team:other},{active:false}])assert.equal((await probe(params)).status,403)
+  assert.equal((await probe({confirmed:false})).status,401)
+  assert.equal((await probe({allowed:false})).status,429)
+  assert.equal(calls,0)
+  const result=await (await probe()).json()
+  assert.equal(result.jobs.length,1)
+  assert.equal(result.jobs[0].title,'Contract review')
+  assert.ok(!JSON.stringify(result).includes(marker))
+  for(const status of [401,403,502,429]){
+   const response=await (await probe({status})).json()
+   assert.equal(response.errors[source],status)
+   assert.ok(!JSON.stringify(response).includes(marker))
+  }
+  assert.equal(calls,5)
+ }
+ console.log('PASS private read adapters: owner, team and quota denial, stale, expired, budget, scope and redaction')
+}
