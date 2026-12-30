@@ -9,7 +9,7 @@ const feed={releases:[fixture,fixture,{...fixture,id:'bad'}, {...fixture,id:'000
 const lookup=vm.runInNewContext(read('prospects.js')+';shortlist')
 assert.equal(lookup(feed.releases,'law').length,1)
 assert.equal(lookup(feed.releases,'armenia').length,0)
-assert.equal(lookup([{...fixture,tender:{...fixture.tender,title:'Armenian citizenship assistance'}}],'armenia').length,1)
+assert.equal(lookup([{...fixture,tender:{...fixture.tender,title:'Armenian citizenship assistance'}}],'armenia').length,0)
 assert.equal(lookup([fixture],'law',Date.now()+2*86400000).length,0)
 const review={action:'qualify',profile:'law',signal:'call',match:'title',language:'ru',note:'DO_NOT_FORWARD'}
 const rate={"success":true,"data":[{"model_name":"deepseek/deepseek-v4.1-flash-1214-free","icon":"DeepSeek.Color","tags":"Text","vendor_id":7,"quota_type":0,"model_ratio":0,"model_price":0,"owner_by":"","completion_ratio":1,"enable_groups":["default","vip","svip"],"supported_endpoint_types":["openai","openai-response"],"completion_ratio_configured":false}],"candidates_pricing":{},"tiered_pricing":{},"video_generation_pricing":{}}
@@ -26,6 +26,12 @@ async function request(body,id,key=true,fail=false){
         return Response.json(ok)
       }
       if(String(url).endsWith('/api/pricing'))return Response.json(id==='paid'?{...rate,data:[{...rate.data[0],model_ratio:1}]}:rate)
+      if(String(url).includes('api.ted.europa.eu')){
+        assert.equal(init.method,'POST')
+        assert.ok(!init.headers.authorization)
+        if(id==='partial')throw Error()
+        return Response.json({totalNoticeCount:1,notices:[{'publication-number':'123456-2026','notice-type':'cn-standard','classification-cpv':['79111000'],'publication-date':fixture.date.slice(0,10)+'+01:00','notice-title':{eng:'Legal advice'},'buyer-country':['FRA'],'buyer-name':{fra:['Synthetic']},'deadline-receipt-tender-date-lot':[fixture.tender.tenderPeriod.endDate.slice(0,10)+'Z'],'deadline-receipt-tender-time-lot':['12:00:00+01:00']}]})
+      }
       if(String(url).startsWith('https://www.find-tender.service.gov.uk/'))return Response.json(feed)
       calls++
       assert.equal(url,'https://api.tokenrouter.com/v1/chat/completions')
@@ -42,6 +48,16 @@ assert.equal((await request({...review,profile:'unknown'},'x')).status,400)
 assert.equal((await request(review,'paid')).status,503)
 assert.equal((await request(review,'denied')).status,403)
 assert.equal((await request({action:'search'},'denied')).status,403)
+const both=await (await request({action:'search',source:'both'},'both')).json()
+assert.equal(both.ted[0].country,'FRA')
+assert.equal(both.ted[0].end.slice(11),'11:00:00.000Z')
+assert.equal(both.releases.length,4)
+assert.deepEqual((await (await request({action:'search',source:'both'},'partial')).json()).failed,['ted'])
+const leads=vm.runInNewContext(read('prospects.js')+';({reviewedJobs,tedRows})')
+assert.equal(leads.tedRows([...both.ted,...both.ted]).length,1)
+const job={url:'https://www.fl.ru/projects/123456/example.html',title:'Гражданство Армении',evidence:'Готов оплатить помощь',kind:'project',country:'RU',date:fixture.date,verifiedAt:fixture.date,end:fixture.tender.tenderPeriod.endDate,active:true}
+assert.equal(leads.reviewedJobs([job,job],'armenia')[0].hot,true)
+assert.equal(leads.reviewedJobs([{...job,evidence:'Как оформить?'}],'armenia').length,0)
 assert.equal(calls,0)
 assert.equal((await request(review,'x',true,true)).status,502)
 assert.equal((await request(review,'x')).status,429)

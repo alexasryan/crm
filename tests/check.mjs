@@ -344,6 +344,12 @@ await assert.rejects(owner('add',notice))
 await ui(a,'add',{...notice,team:fresh})
 assert.ok((await ui(a,'list',{kind:'Contacts',team:fresh})).some(x=>x.note===notice.note))
 console.log('PASS isolated notice reload, duplicates, foreign team denied')
+for(const url of ['https://ted.europa.eu/en/notice/-/detail/123456-2026','https://www.fl.ru/projects/123456/example.html']){
+ const entry={...notice,note:url+'\ncheck'}
+ await owner('add',entry)
+ await assert.rejects(owner('add',entry))
+ await ui(a,'add',{...entry,team:fresh})
+}
 const reserve=async(person,dest)=>{
  await run("set role authenticated;set request.uid='"+person+"'")
  try{return (await db.query("select reserve_prospect('qualify',$1) ok",[dest])).rows[0].ok}

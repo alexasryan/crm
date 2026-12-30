@@ -260,10 +260,10 @@ const btn = (label, action, c = "", attr = "") =>
   goBtn = (label, i, c = "") => btn(label, "go(" + i + ")", c),
   navBtn = (i) =>
     btn(
-      icon(glyphs[i]) + "<span class=mobile>" + pages[i] + "</span>",
+      icon(glyphs[i]) + "<span class=mobile>" + (i===2?"Deals":pages[i]) + "</span>",
       "go(" + i + ")",
       (page === i ? "selected " : "") +
-        ([0, 1, 2, 4, 6].includes(i) ? "" : "desktop"),
+        ([0, 1, 2, 6].includes(i) ? "" : "desktop"),
       'title="' + pages[i] + '" aria-label="' + pages[i] + '"',
     );
 const card = (html, c = "") => '<div class="card ' + c + '">' + html + "</div>",
@@ -294,7 +294,9 @@ function toggle() {
 function menu() {
   dialog.innerHTML =
     "<h2 id=heading>Workspace</h2>" +
-    [12, ...pages.map((_,i)=>i).filter(i=>i!==12)].map(i=>goBtn(icon(glyphs[i])+tr(pages[i]),i,"item")).join("");
+    [4,12,13,10].map(i=>goBtn(icon(glyphs[i])+tr(pages[i]),i,"item")).join("")+
+    "<details><summary>"+(lang==="ru"?"Другие разделы":"Other sections")+"</summary>"+
+    [3,5,7,8,9,11].map(i=>goBtn(icon(glyphs[i])+(i===11?(lang==="ru"?"Список сделок":"Deal list"):tr(pages[i])),i,"item")).join("")+"</details>";
   translate(dialog);
   dialog.showModal();
 }
@@ -341,8 +343,8 @@ function draw() {
     "<div class=pill>" +
     btn(icon("layers"), "go(0)", "primary", 'aria-label="Prism"') +
     "</div><div class=pill>" +
-    [0, 12, 13, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11].map(navBtn).join("") +
-    btn(icon("ellipsis") + tr("More"), "menu()", "mobile") +
+    [0, 1, 2, 6, 4, 12, 13].map(navBtn).join("") +
+    btn(icon("ellipsis") + tr("More"), "menu()", "", 'aria-label="'+tr("More")+'"') +
     "</div><div class=pill>" +
     navBtn(10) +
     btn(av("Alex Sky"), "go(10)", "", 'aria-label="Profile"') +
