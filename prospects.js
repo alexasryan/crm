@@ -68,7 +68,8 @@ const Prospects=(()=>{
     return data
   }
   async function mount(root){
-    const live=()=>root.isConnected && page===13 && ready && cloud
+    const identity=account
+    const live=()=>root.isConnected && page===13 && ready && cloud && account===identity
     root.innerHTML=card(`<form class="stack">
       <label>${t('Услуга','Service')}<select name="profile"><option value="law">${t('Юридические услуги','Legal services')}</option><option value="armenia">${t('Гражданство Армении','Armenian citizenship')}</option></select></label>
       <label>${t('Источник','Source')}<select name="source"><option value="fl">FL.ru · RSS · RU</option><option value="ru">${t('Россия · заказы FL.ru · импорт','Russia · FL.ru projects · import')}</option></select></label>
@@ -82,7 +83,8 @@ const Prospects=(()=>{
       <small>WhatsApp · Email · Telegram · Instagram · LinkedIn — ${t('не подключены. Только черновики.','disconnected. Drafts only.')}</small>
     </form>`)+ '<div role="status"></div><div class="stack"></div>'
     const form=root.querySelector('form'), f=form.elements, status=root.children[1], list=root.children[2]
-    let generation=0,hotOnly=false
+    let generation=0,hotOnly=false,running=false
+    const cached=new Map(),submitButton=form.querySelector('button.primary')
     const hint=()=>t('Выберите JSON до 5 МБ, затем запустите поиск.','Choose a JSON file up to 5 MB, then run the search.')
     if(f.hot)f.hot.onclick=()=>{
       f.profile.value='armenia'
@@ -103,6 +105,7 @@ const Prospects=(()=>{
     }
     form.onsubmit=async e=>{
       e.preventDefault()
+      if(running)return
       const n=++generation, profile=f.profile.value, space=f.space.value
       const target=f.space.selectedOptions[0].textContent
       const current=()=>live()&&generation===n
@@ -117,6 +120,7 @@ const Prospects=(()=>{
       }
       if(importing&&file.size>5000000){status.textContent=hint();return}
       let checking=!!space
+      running=true;submitButton.disabled=true;f.hot.disabled=true
       status.textContent=tr('Loading…')
       try{
         if(space && !(await team('rights',{team:space,kind:'Contacts'})).add){
@@ -125,12 +129,18 @@ const Prospects=(()=>{
         }
         checking=false
         if(!current())return
-        const feed=['file','ru'].includes(source)?JSON.parse(await file.text()):await edge({action:'search',source,profile,team:space||null})
+        let feed,updated
+        const saved=source==='fl'&&cached.get(space)
+        if(saved&&Date.now()-saved.updated<60000){feed=saved.feed;updated=saved.updated}
+        else{
+          feed=importing?JSON.parse(await file.text()):await edge({action:'search',source,profile,team:space||null})
+          if(source==='fl'&&live()&&Array.isArray(feed.jobs)){updated=Date.now();cached.set(space,{feed,updated})}
+        }
         if(!current())return
         if(source==='fl'){
           const items=feed.jobs.filter(j=>(!hotOnly||(Date.parse(j.date)<=Date.now()&&Date.now()-Date.parse(j.date)<=172800000))&&/^https:\/\/www\.fl\.ru\/projects\/\d+\/[a-z0-9_-]+\.html$/.test(j.url)&&
             /гражданств[аоуе] армении|citizenship of armenia|armenian citizenship|հայաստանի քաղաքացիություն/i.test(j.title+' '+j.evidence)===(profile==='armenia'))
-          status.textContent=t('RSS · проверить оплату и доступность на FL.ru. Подтверждённых горячих · 0. На проверку','RSS · verify payment and availability on FL.ru. Verified hot · 0. Review')+' · '+items.length
+          status.textContent=t('RSS · проверить оплату и доступность на FL.ru. Подтверждённых горячих · 0. На проверку','RSS · verify payment and availability on FL.ru. Verified hot · 0. Review')+' · '+items.length+(updated?' · '+t('Обновлено','Updated')+' '+new Date(updated).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'')
           list.innerHTML=items.map(j=>card('<a target="_blank" rel="noopener noreferrer" href="'+esc(j.url)+'">'+esc(j.title)+'</a><p>'+esc(j.date)+'</p><p>'+esc(j.evidence)+'</p><small>'+t('Бюджет и срок не подтверждены. Отклик только на площадке. После проверки используйте импорт.','Budget and deadline unverified. Respond on-platform only. Import after verification.')+'</small>')).join('')
           return
         }
@@ -236,7 +246,7 @@ const Prospects=(()=>{
           502:t('Источник временно недоступен. Повторите позже.','Source unavailable. Try later.')
         }[code]
         status.textContent=reason?source+' · '+code+' · '+reason:checking?t('Не удалось проверить права команды.','Could not verify team permissions.'):importing?t('Неверный формат JSON. Проверьте пример импорта.','Invalid JSON. Check the sample format.'):t('Нет ответа сервера. Проверьте соединение.','No server response. Check the connection.')
-      }
+      }finally{running=false;submitButton.disabled=false;f.hot.disabled=false}
     }
     try{
       for(const g of await team('teams')) f.space.add(new Option(g.label,g.id))
