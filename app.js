@@ -427,6 +427,7 @@ function draw() {
   main.innerHTML =
     "<div class=actions>" +
     controls +
+    (page===4&&cloud?btn("Telegram","go(10);telegramPanel().then(()=>telegramInbox())"):"") +
     select +
     (page === 10
       ? ""
@@ -1068,7 +1069,7 @@ function settings() {
       btn("Switch theme", "toggle()") +
       btn("Export all · JSON", "exportData()") +
       '<label>Import JSON <input type=file accept=".json" onchange="restore(this)"></label>' +
-      (cloud ? integration() : btn("Reset demo", "resetDemo()", "danger")) +
+      (cloud ? '<div class="stack" id="telegram"><h2>'+(lang==='ru'?'Уведомления':'Notifications')+' · Telegram</h2>'+btn(lang==='ru'?'Настроить':'Configure','telegramPanel()')+'</div>'+integration() : btn("Reset demo", "resetDemo()", "danger")) +
       "</div>",
   );
 }
@@ -1153,4 +1154,92 @@ function reports() {
           .join(""),
     ) + forecast()
   );
+}
+
+async function telegramPanel(action='status'){
+  const el=$('#telegram')
+  if(!ready||!cloud||!el||el.inert)return
+  const t=(ru,en)=>lang==='ru'?ru:en
+  const button=(ru,en,op)=>btn(t(ru,en),"telegramPanel('"+op+"')")
+  el.inert=true
+  el.textContent=tr('Loading…')
+  try{
+    const {data,error}=await supa.rpc('telegram_settings',{action_name:action})
+    if(error||!data)throw Error()
+    if(!el.isConnected)return
+    el.innerHTML='<h2>'+t('Уведомления','Notifications')+' · Telegram</h2><p>'+
+      t('Личная очередь бота. Автоуведомления только для прямых оплачиваемых запросов с бюджетом, сроком и адресом ответа.','Private bot inbox. Automatic alerts require a direct paid request, budget, deadline and reply path.')+'</p>'+
+      (data.linked?(data.enabled?button('Выключить','Disable','off'):button('Включить','Enable','on'))+
+        button('Отвязать Telegram','Unlink Telegram','unlink'):
+        data.code&&/^[a-f0-9]{32}$/.test(data.code)?'<p>'+t('Отправьте эту команду в личный чат @KonturTriadaBot в течение 5 минут. Не делитесь кодом.','Send this command in your private @KonturTriadaBot chat within 5 minutes. Never share the code.')+
+          '</p><code style="overflow-wrap:anywhere;user-select:all">/start '+data.code+'</code><a target="_blank" rel="noreferrer noopener" href="https://t.me/KonturTriadaBot">'+t('Открыть бота','Open bot')+'</a>'+
+          button('Отменить код','Cancel code','off'):
+        button('Получить одноразовый код','Get one-time code','code'))+button('Обновить статус','Refresh status','status')+
+      (data.linked&&data.enabled&&data.intake?(data.automatic?button('Остановить автоуведомления','Stop automatic alerts','auto_off'):button('Включить автоуведомления','Enable automatic alerts','auto_on')):'')+
+      (data.intake?btn(t('Заявки Telegram','Telegram requests'),'telegramInbox()')+'<div id="telegram-inbox" class="stack"></div>':'')
+    if(data.code)setTimeout(()=>{if(el.isConnected&&el.querySelector('a'))telegramPanel()},300000)
+  }catch{el.innerHTML=t('Недоступно','Unavailable')+button('Повторить','Retry','status')}
+  finally{el.inert=false}
+}
+
+async function telegramInbox(before=null){
+  const box=$('#telegram-inbox')
+  if(!box||!cloud||!ready||box.inert)return
+  const t=(ru,en)=>lang==='ru'?ru:en
+  box.inert=true
+  box.textContent=tr('Loading…')
+  try{
+    const {data,error}=await supa.rpc('telegram_settings',{action_name:'queue',original:before})
+    if(error||!data)throw Error()
+    const entries=data.entries
+    box.innerHTML=entries.map(x=>card('<strong>№ '+esc(x.id)+' · '+esc(new Date(x.published).toLocaleString(locale()))+'</strong>'+
+      '<p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(x.body)+'</p>'+
+      (x.media==='text'?'':'<p>'+t('Вложение','Attachment')+' · '+esc(x.media)+'</p>')+
+      (x.attachment?'<p style="overflow-wrap:anywhere">'+esc(x.attachment.label)+' · '+esc(x.attachment.bytes??'?')+' B</p>'+
+        (x.attachment.bytes>20000000?t('Больше 20 МБ','Over 20 MB'):btn(t('Скачать безопасно как .bin','Download as .bin'),'','', 'data-get="'+esc(x.id)+'"'))+
+        btn(t('Забыть вложение','Forget attachment'),'','', 'data-forget="'+esc(x.id)+'"')+'<small role="status"></small>':'')+
+      (x.deadline?'<p>'+t('Заявленный срок','Stated deadline')+' · '+esc(new Date(x.deadline).toLocaleString(locale()))+'</p>':'')+
+      (/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(x.handle||'')?'<span>@'+esc(x.handle)+'</span>':t('Нет публичного имени','No public username'))
+    )).join('')||t('Заявок нет','No requests')
+    box.insertAdjacentHTML('afterbegin','<h3>'+t('Личные заявки Telegram','Private Telegram requests')+'</h3><details><summary>'+t('Как распознаются заявки','Request format')+'</summary><p>'+
+      t('Только прямые сообщения боту с публичным именем. Это не поиск по каналам. Три строки, третья — будущий срок UTC в пределах 30 дней.','Direct messages with a public username only. No channel search. Use three lines with a future UTC deadline within 30 days.')+
+      '</p><p style="overflow-wrap:anywhere">'+t('Оплачу помощь с гражданством Армении','I will pay for Armenian citizenship assistance')+'<br>500 EUR<br>YYYY-MM-DDTHH:mmZ</p><p>'+t('Для срочного заказа первая строка — Срочно оплачу юридическую помощь','For urgent work start with Urgent: I will pay for legal help')+'</p></details>')
+    if(before)box.innerHTML+=btn(t('К новым','Newest'),'telegramInbox()')
+    for(const button of box.querySelectorAll('[data-get],[data-forget]'))button.onclick=async()=>{
+      const id=button.dataset.get||button.dataset.forget
+      const msg=button.parentElement.querySelector('[role=status]')
+      if(!ready||!cloud||!button.isConnected||!/^\d+$/.test(id))return
+      button.disabled=true
+      try{
+        if(button.dataset.forget){
+          if(!confirm(t('Удалить ссылку на файл только из Prism? Сообщение останется.','Remove the file reference from Prism only? The message stays.')))return
+          const {error}=await supa.rpc('telegram_settings',{action_name:'forget_file',original:id})
+          if(error)throw error
+          await telegramInbox(before)
+          return
+        }
+        msg.textContent=tr('Loading…')
+        const {data,error}=await supa.functions.invoke('prism-telegram-file',{body:{id}})
+        if(error||!(data instanceof Blob)||!data.size||data.size>20000000)throw error||Error()
+        if(!button.isConnected||!cloud||!ready)return
+        const url=URL.createObjectURL(data),a=document.createElement('a')
+        a.download='prism-'+id+'.bin'
+        a.href=url
+        document.body.append(a)
+        a.click()
+        a.remove()
+        setTimeout(()=>URL.revokeObjectURL(url),60000)
+        msg.textContent=t('Проверьте файл перед открытием.','Scan the file before opening.')
+      }catch(e){
+        msg.textContent=e?.context?.status===413?t('Ограничение 20 МБ или размер не совпал','Over 20 MB or size mismatch'):t('Недоступно. Проверьте привязку и доступ к файлу.','Unavailable. Check your link and file access.')
+      }finally{button.disabled=false}
+    }
+    if(entries.length===20){
+      const next=document.createElement('button')
+      next.textContent=t('Ранее','Older')
+      next.onclick=()=>telegramInbox(entries.at(-1).id)
+      box.append(next)
+    }
+  }catch{box.textContent=t('Очередь недоступна','Inbox unavailable')}
+  finally{box.inert=false}
 }
