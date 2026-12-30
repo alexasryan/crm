@@ -82,9 +82,26 @@ const Prospects=(()=>{
       <small>WhatsApp · Email · Telegram · Instagram · LinkedIn — ${t('не подключены. Только черновики.','disconnected. Drafts only.')}</small>
     </form>`)+ '<div role="status"></div><div class="stack"></div>'
     const form=root.querySelector('form'), f=form.elements, status=root.children[1], list=root.children[2]
-    let generation=0,hotOnly=false
+    let generation=0,hotOnly=false,cache=null,loading=false,until=0,timer
+    const identity=typeof account==='string'?account:''
+    const sameUser=()=>live()&&(!identity||account===identity)
+    const find=form.querySelector('button.primary')
+    function controls(){
+      if(!sameUser())return
+      const wait=Math.max(0,Math.ceil((until-Date.now())/1000))
+      const fl=f.source.value==='fl'
+      if(find)find.disabled=loading||!!(fl&&wait)
+      if(f.hot)f.hot.disabled=loading||!!wait
+      if(wait&&fl)status.textContent=t('Лимит поиска. Повторите вручную через ','Search limit. Retry manually in ')+wait+t(' с. Возможен дневной лимит.',' s. A daily limit may also apply.')
+      if(!wait&&timer){
+        clearInterval(timer)
+        timer=null
+        if(fl&&!loading)status.textContent=t('Можно повторить поиск. При дневном лимите повторите завтра (UTC).','Retry now. If the daily limit was reached, retry tomorrow (UTC).')
+      }
+    }
     const hint=()=>t('Выберите JSON до 5 МБ, затем запустите поиск.','Choose a JSON file up to 5 MB, then run the search.')
     if(f.hot)f.hot.onclick=()=>{
+      if(loading||!sameUser()||until>Date.now())return
       f.profile.value='armenia'
       f.source.value='fl'
       form.onchange()
@@ -92,6 +109,7 @@ const Prospects=(()=>{
       form.requestSubmit()
     }
     form.onchange=e=>{
+      if(e?.target===f.space)cache=null
       if(e?.target!==f.feed)hotOnly=false
       const armenia=f.profile.value==='armenia'
       if(e?.target===f.source)f.feed.value=''
@@ -100,12 +118,15 @@ const Prospects=(()=>{
       f.feed.hidden=!['file','ru'].includes(f.source.value)
       list.innerHTML=''
       status.textContent=!f.feed.hidden?hint():armenia?t('FL.ru · проверка запросов. Оплата и активность требуют проверки.','FL.ru · review requests. Verify payment and availability.'):''
+      controls()
     }
     form.onsubmit=async e=>{
       e.preventDefault()
+      if(loading||!sameUser())return
+      if(f.source.value==='fl'&&until>Date.now()){controls();return}
       const n=++generation, profile=f.profile.value, space=f.space.value
       const target=f.space.selectedOptions[0].textContent
-      const current=()=>live()&&generation===n
+      const current=()=>sameUser()&&generation===n
       list.innerHTML=''
       const source=f.source.value, file=f.feed.files[0]
       const importing=['file','ru'].includes(source)
@@ -116,21 +137,26 @@ const Prospects=(()=>{
         return
       }
       if(importing&&file.size>5000000){status.textContent=hint();return}
+      loading=true
+      controls()
       let checking=!!space
       status.textContent=tr('Loading…')
       try{
         if(space && !(await team('rights',{team:space,kind:'Contacts'})).add){
+          cache=null
           if(current())status.textContent=t('Нет права создавать контакты в этой команде.','No permission to create contacts in this team.')
           return
         }
         checking=false
         if(!current())return
-        const feed=['file','ru'].includes(source)?JSON.parse(await file.text()):await edge({action:'search',source,profile,team:space||null})
+        const reuse=identity&&source==='fl'&&cache?.space===space&&Date.now()-cache.at<60000
+        const feed=importing?JSON.parse(await file.text()):reuse?cache.feed:await edge({action:'search',source,profile,team:space||null})
+        if(source==='fl'&&!reuse&&sameUser()&&space===f.space.value&&Array.isArray(feed.jobs))cache={space,at:Date.now(),feed}
         if(!current())return
         if(source==='fl'){
           const items=feed.jobs.filter(j=>(!hotOnly||(Date.parse(j.date)<=Date.now()&&Date.now()-Date.parse(j.date)<=172800000))&&/^https:\/\/www\.fl\.ru\/projects\/\d+\/[a-z0-9_-]+\.html$/.test(j.url)&&
             /гражданств[аоуе] армении|citizenship of armenia|armenian citizenship|հայաստանի քաղաքացիություն/i.test(j.title+' '+j.evidence)===(profile==='armenia'))
-          status.textContent=t('RSS · проверить оплату и доступность на FL.ru. Подтверждённых горячих · 0. На проверку','RSS · verify payment and availability on FL.ru. Verified hot · 0. Review')+' · '+items.length
+          status.textContent=t('Обновлено ','Updated ')+new Date(cache.at).toLocaleTimeString(locale())+' · '+t('RSS · проверить оплату и доступность на FL.ru. Подтверждённых горячих · 0. На проверку','RSS · verify payment and availability on FL.ru. Verified hot · 0. Review')+' · '+items.length
           list.innerHTML=items.map(j=>card('<a target="_blank" rel="noopener noreferrer" href="'+esc(j.url)+'">'+esc(j.title)+'</a><p>'+esc(j.date)+'</p><p>'+esc(j.evidence)+'</p><small>'+t('Бюджет и срок не подтверждены. Отклик только на площадке. После проверки используйте импорт.','Budget and deadline unverified. Respond on-platform only. Import after verification.')+'</small>')).join('')
           return
         }
@@ -228,6 +254,12 @@ const Prospects=(()=>{
       }catch(err){
         if(!current())return
         const code=err?.context?.status||err?.status
+        if(checking||code===401||code===403)cache=null
+        if(Number(code)===429&&source==='fl'&&!checking){
+          until=Date.now()+60000
+          timer=setInterval(()=>{if(!sameUser())clearInterval(timer);else controls()},1000)
+          return
+        }
         const reason={
           400:t('Проверьте услугу и источник.','Check service and source.'),
           401:t('Сессия истекла. Войдите снова.','Session expired. Sign in again.'),
@@ -236,7 +268,7 @@ const Prospects=(()=>{
           502:t('Источник временно недоступен. Повторите позже.','Source unavailable. Try later.')
         }[code]
         status.textContent=reason?source+' · '+code+' · '+reason:checking?t('Не удалось проверить права команды.','Could not verify team permissions.'):importing?t('Неверный формат JSON. Проверьте пример импорта.','Invalid JSON. Check the sample format.'):t('Нет ответа сервера. Проверьте соединение.','No server response. Check the connection.')
-      }
+      }finally{loading=false;controls()}
     }
     try{
       for(const g of await team('teams')) f.space.add(new Option(g.label,g.id))

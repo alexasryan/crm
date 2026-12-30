@@ -77,7 +77,9 @@ for(const lang of ['ru','en']){
   const root={isConnected:true,querySelector:()=>form,children:[{},{},{append(){}}]}
   const el=k=>k==='#prospects'?root:nodes[k]??={classList:{toggle(){}},close(){},lastElementChild:{lastElementChild:{remove(){}}},querySelectorAll:()=>[]}
   let commits=0,consent=false
-  const ctx=vm.createContext({crypto,lang,cloud:true,ready:true,busy:false,locale:()=>lang,NodeFilter:{SHOW_TEXT:4},
+  let clock=Date.now(),tick
+  class Clock extends Date{static now(){return clock}}
+  const ctx=vm.createContext({crypto,lang,account:lang,Date:Clock,setInterval(fn){tick=fn;return 1},clearInterval(){tick=null},cloud:true,ready:true,busy:false,locale:()=>lang,NodeFilter:{SHOW_TEXT:4},
     Option:class{},window:{},scrollTo(){},document:{querySelector:el,body:el('body'),createElement:()=>record,documentElement:{},
       createTreeWalker:()=>({nextNode:()=>false})},confirm:()=>consent,boot(){},async persist(){commits++;await write(ctx.snapshot().rows[0]);ctx.baseline=ctx.snapshot()},
     supa:{rpc:async(_,{op,args})=>{
@@ -92,14 +94,16 @@ for(const lang of ['ru','en']){
   assert.ok(!root.innerHTML.includes('value="ted"')&&!root.innerHTML.includes('value="api"'))
   const invoke=ctx.supa.functions.invoke
   const submit=()=>form.onsubmit({preventDefault(){}})
-  let sent
-  ctx.supa.functions.invoke=async(_,v)=>{sent=v.body;return {data:{jobs:[]}}}
-  await submit()
+  let sent,callsFL=0
+  ctx.supa.functions.invoke=async(_,v)=>{sent=v.body;callsFL++;return {data:{jobs:[{title:"Armenian citizenship",url:"https://www.fl.ru/projects/123456/test.html",date:fixture.date,evidence:"test"}]}}}
+  await Promise.all([submit(),submit()])
+  assert.equal(callsFL,1)
   assert.equal(sent.source,'fl')
   fields.profile.value='armenia'
   form.onchange({target:fields.profile})
   await submit()
-  assert.equal(sent.profile,'armenia')
+  assert.equal(callsFL,1)
+  assert.ok(root.children[2].innerHTML.includes('123456'))
   assert.equal(sent.source,'fl')
   fields.source.value='ru'
   form.onchange({target:fields.source})
@@ -111,10 +115,25 @@ for(const lang of ['ru','en']){
   await pending
   assert.equal(fields.source.value,'fl')
   assert.equal(picked,1)
-  for(const status of [401,403,429,502]){
+  assert.equal(callsFL,1)
+  clock+=60001
+  await submit()
+  assert.equal(callsFL,2)
+  ctx.account='another'
+  await submit()
+  assert.equal(callsFL,2)
+  ctx.account=lang
+  form.onchange({target:fields.space})
+  for(const status of [401,403,502,429]){
     ctx.supa.functions.invoke=async()=>({error:{context:{status}}})
     await submit()
-    assert.ok(root.children[1].textContent.includes(String(status)))
+    if(status===429){
+      assert.ok(root.children[1].textContent.includes('60'))
+      assert.ok(fields.hot.disabled)
+      clock+=60001
+      tick()
+      assert.equal(fields.hot.disabled,false)
+    }else assert.ok(root.children[1].textContent.includes(String(status)))
   }
   ctx.supa.functions.invoke=invoke
   fields.profile.value='law'
