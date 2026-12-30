@@ -404,6 +404,8 @@ await run("update prism.watch_source set due=null;select prism.watch_tick()")
 assert.equal((await checkWatch(a)).due,null)
 assert.equal((await checkWatch(a)).history[0].status,'timeout')
 console.log('PASS watch offline, private dispatch, cooldown, paid intent, dedupe, isolation, pause, errors')
+const {checkTelegram}=await import('./telegram.mjs')
+await checkTelegram(db,a,b)
 await db.close()
 
 await import('./startup.mjs')

@@ -1068,7 +1068,7 @@ function settings() {
       btn("Switch theme", "toggle()") +
       btn("Export all · JSON", "exportData()") +
       '<label>Import JSON <input type=file accept=".json" onchange="restore(this)"></label>' +
-      (cloud ? integration() : btn("Reset demo", "resetDemo()", "danger")) +
+      (cloud ? '<div class="stack" id="telegram"><h2>'+(lang==='ru'?'Уведомления':'Notifications')+' · Telegram</h2>'+btn(lang==='ru'?'Настроить':'Configure','telegramPanel()')+'</div>'+integration() : btn("Reset demo", "resetDemo()", "danger")) +
       "</div>",
   );
 }
@@ -1153,4 +1153,28 @@ function reports() {
           .join(""),
     ) + forecast()
   );
+}
+
+async function telegramPanel(action='status'){
+  const el=$('#telegram')
+  if(!ready||!cloud||!el||el.inert)return
+  const t=(ru,en)=>lang==='ru'?ru:en
+  const button=(ru,en,op)=>btn(t(ru,en),"telegramPanel('"+op+"')")
+  el.inert=true
+  el.textContent=tr('Loading…')
+  try{
+    const {data,error}=await supa.rpc('telegram_settings',{action_name:action})
+    if(error||!data)throw Error()
+    if(!el.isConnected)return
+    el.innerHTML='<h2>'+t('Уведомления','Notifications')+' · Telegram</h2><p>'+
+      t('Только ваш личный чат. Подтверждайте срочные заказы в очереди мониторинга.','Private chat only. Confirm urgent jobs in the monitoring queue.')+'</p>'+
+      (data.linked?(data.enabled?button('Выключить','Disable','off'):button('Включить','Enable','on'))+
+        button('Отвязать Telegram','Unlink Telegram','unlink'):
+        data.code&&/^[a-f0-9]{32}$/.test(data.code)?'<p>'+t('Отправьте эту команду в личный чат @KonturTriadaBot в течение 5 минут. Не делитесь кодом.','Send this command in your private @KonturTriadaBot chat within 5 minutes. Never share the code.')+
+          '</p><code style="overflow-wrap:anywhere;user-select:all">/start '+data.code+'</code><a target="_blank" rel="noreferrer noopener" href="https://t.me/KonturTriadaBot">'+t('Открыть бота','Open bot')+'</a>'+
+          button('Отменить код','Cancel code','off'):
+        button('Получить одноразовый код','Get one-time code','code'))+button('Обновить статус','Refresh status','status')
+    if(data.code)setTimeout(()=>{if(el.isConnected&&el.querySelector('a'))telegramPanel()},300000)
+  }catch{el.innerHTML=t('Недоступно','Unavailable')+button('Повторить','Retry','status')}
+  finally{el.inert=false}
 }
