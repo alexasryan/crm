@@ -336,6 +336,16 @@ for(const lang of ['ru','en']){
  assert.ok(!nodes.section.innerHTML.includes('team-panel'))
 }
 console.log('PASS personal/team switch and sidebar/More wiring')
+const notice={kind:'Contacts',name:'Synthetic',note:'https://www.find-tender.service.gov.uk/Notice/000001-2026\nDemo'}
+const fresh=(await ui(a,'create',{label:'Other'})).team
+await assert.rejects(ui(b,'add',{...notice,team:fresh}))
+await owner('add',notice)
+await assert.rejects(owner('add',notice))
+await ui(a,'add',{...notice,team:fresh})
+assert.ok((await ui(a,'list',{kind:'Contacts',team:fresh})).some(x=>x.note===notice.note))
+console.log('PASS isolated notice reload, duplicates, foreign team denied')
 await db.close()
 
 await import('./startup.mjs')
+
+await import('./prospects.mjs')

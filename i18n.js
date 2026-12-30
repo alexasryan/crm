@@ -1,4 +1,5 @@
 const ru = {
+  "AI prospecting": "ИИ-поиск клиентов",
   Teams: "Команды",
   Overview: "Обзор",
   Contacts: "Контакты",

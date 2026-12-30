@@ -4,7 +4,7 @@
     name="viewport"
     content="width=device-width, initial-scale=1"
   /><title>Prism CRM</title
-  ><link rel="icon" href="data:," /><link rel="stylesheet" href="style.css?v=auth1" />
+  ><link rel="icon" href="data:," /><link rel="stylesheet" href="style.css?v=leads1" />
   <style>
     html[data-starting] body > :is(nav,main), html:not([data-starting]) #startup {display:none!important}
     #startup {position:fixed;inset:0;display:grid;place-content:center;text-align:center;padding:20px;background:linear-gradient(135deg,#eff4ff,#faf8ff);color:#202743;font:16px system-ui}
@@ -30,10 +30,19 @@
     <section></section>
   </main>
   <dialog aria-labelledby="heading"></dialog>
-  <script src="icons.js?v=auth1"></script>
-  <script src="vendor.js?v=auth1"></script>
-  <script src="cloud.js?v=auth1"></script>
-  <script src="i18n.js?v=auth1"></script>
-  <script src="teams.js?v=auth1"></script>
-  <script src="app.js?v=auth1"></script>
+  <script src="icons.js?v=leads1"></script>
+  <script src="vendor.js?v=leads1"></script>
+  <script src="cloud.js?v=leads1"></script>
+  <script src="i18n.js?v=leads1"></script>
+  <script src="teams.js?v=leads1"></script>
+  <style>
+    #prospects,#prospects *{min-width:0;max-width:100%;overflow-wrap:anywhere}
+    #prospects :is(button,select,textarea,input){min-height:44px;white-space:normal;height:auto}
+    #prospects textarea{width:100%}
+    #prospects a{color:inherit;text-decoration:underline}
+    #prospects label{display:grid;gap:6px}
+    body:has(#prospects) #title h1{white-space:normal;font-size:clamp(15px,4vw,24px)}
+  </style>
+  <script src="prospects.js?v=leads1"></script>
+  <script src="app.js?v=leads1"></script>
 </html>

@@ -15,9 +15,10 @@ const pages = [
   "Settings",
   "Deals",
   "Teams",
+  "AI prospecting",
 ];
 const glyphs =
-  "house users chart-no-axes-column building-2 mail calendar square-check chart-pie target tag settings layers users".split(
+  "house users chart-no-axes-column building-2 mail calendar square-check chart-pie target tag settings layers users search".split(
     " ",
   );
 const stages = [
@@ -306,7 +307,7 @@ $("#q").oninput = (e) => {
   render();
 };
 function find() {
-  if(page===12)return;
+  if(page>=12)return;
   $("#find").className = "open";
   $("#q").focus();
 }
@@ -340,7 +341,7 @@ function draw() {
     "<div class=pill>" +
     btn(icon("layers"), "go(0)", "primary", 'aria-label="Prism"') +
     "</div><div class=pill>" +
-    [0, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11].map(navBtn).join("") +
+    [0, 12, 13, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11].map(navBtn).join("") +
     btn(icon("ellipsis") + tr("More"), "menu()", "mobile") +
     "</div><div class=pill>" +
     navBtn(10) +
@@ -378,7 +379,14 @@ function draw() {
       "</small>";
     $("nav").lastElementChild.lastElementChild.remove();
   }
-  document.body.classList.toggle('teams-page', page===12);
+  document.body.classList.toggle('teams-page', page>=12);
+  if(page===13){
+    $('#title').innerHTML='<h1>'+tr(pages[13])+'</h1>';
+    main.innerHTML='<div id="prospects" class="stack"></div>';
+    if(cloud) Prospects.mount($('#prospects'));
+    else $('#prospects').innerHTML=btn(tr('Sign in'),'authForm()','primary');
+    return;
+  }
   if(page===12){
     $('#title').innerHTML='<h1>'+tr('Teams')+'</h1>';
     main.innerHTML='<div class="team" id="team-panel"></div>';
