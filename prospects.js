@@ -82,11 +82,11 @@ const Prospects=(()=>{
     const live=()=>root.isConnected && page===13 && ready && cloud && account===identity
     root.innerHTML=card(`<form class="stack">
       <label>${t('Услуга','Service')}<select name="profile"><option value="law">${t('Юридические услуги','Legal services')}</option><option value="armenia">${t('Гражданство Армении','Armenian citizenship')}</option><option value="contracts">${t('Договоры','Contracts')}</option><option value="research">${t('Правовые исследования','Legal research')}</option><option value="compliance">Russian compliance</option></select></label>
-      <label>${t('Источник','Source')}<select name="source"><option value="all">${t('Все доступные','All available')} · FL.ru + Jobicy</option><option value="jobicy">Jobicy · ${t('Разовые контракты','One-off contracts')}</option><option value="fl">FL.ru · RSS · RU</option><option value="ru">${t('Импорт · РФ, Европа, США и другие страны','Import · Russia, Europe, US and worldwide')}</option></select></label>
-      <small>${t('Не подключены · ручной поиск и проверка требований к квалификации','Disconnected · search manually and verify qualifications')} · <a target="_blank" rel="noreferrer" href="https://www.upwork.com/freelance-jobs/legal-research/">Upwork</a> · <a target="_blank" rel="noreferrer" href="https://www.freelancer.com/jobs/legal-research/">Freelancer</a> · <a target="_blank" rel="noreferrer" href="https://www.weblancer.net/freelance/">Weblancer</a> · Freelancehunt (API) · GetFreelancer (RSS)</small>
+      <label>${t('Источник','Source')}<select name="source"><option value="all">${t('Все доступные','All available')}</option><option value="freelancer-rss">Freelancer.com · RSS</option><option value="fh-rss">Freelancehunt · RSS</option><option value="jobicy">Jobicy · ${t('Разовые контракты','One-off contracts')}</option><option value="fl">FL.ru · RSS · RU</option><option value="ru">${t('Импорт · РФ, Европа, США и другие страны','Import · Russia, Europe, US and worldwide')}</option></select></label>
+      <small>${t('Не подключены · ручной поиск и проверка требований к квалификации','Disconnected · search manually and verify qualifications')} · <a target="_blank" rel="noreferrer" href="https://www.upwork.com/freelance-jobs/legal-research/">Upwork</a> · <a target="_blank" rel="noreferrer" href="https://www.weblancer.net/freelance/">Weblancer</a> · Freelancehunt (API) · GetFreelancer (RSS)</small>
       <input type="file" accept=".json" name="feed" hidden aria-label="JSON">
       <button type="button" name="hot">${t('Проверить свежие · гражданство Армении','Check recent · Armenian citizenship')} · 48 h</button>
-      <small>${t('FL.ru RSS и Jobicy (первая страница, до 100 совпадений за 7 дней, задержка 3 ч). Импорт также с Upwork, Freelancer и Weblancer. Проверьте заказ на площадке перед импортом.','FL.ru RSS and Jobicy (first page, up to 100 matches over 7 days, 3 h delay). Import also supports Upwork, Freelancer and Weblancer. Verify each project before import.')}</small>
+      <small>${t('Freelancer.com (20 последних проектов), Freelancehunt (50 последних), FL.ru и Jobicy (первая страница, до 100 совпадений за 7 дней, задержка 3 ч). Импорт также с Upwork, Freelancer и Weblancer. Проверьте заказ на площадке перед импортом.','Freelancer.com (latest 20 projects), Freelancehunt (latest 50), FL.ru and Jobicy (first page, up to 100 matches over 7 days, 3 h delay). Import also supports Upwork, Freelancer and Weblancer. Verify each project before import.')}</small>
       <a href="PROSPECTS.md" target="_blank" rel="noopener">${t('Формат импорта JSON','JSON import format')}</a>
       <label>${t('Куда добавить контакт','Add contact to')}<select name="space"><option value="">${tr('Personal')}</option></select></label>
       <small role="status"></small>
@@ -142,12 +142,12 @@ const Prospects=(()=>{
         checking=false
         if(!current())return
         let feed,updated
-        const names=source==='all'?['fl','jobicy']:['fl','jobicy'].includes(source)?[source]:[]
+        const names=source==='all'?['fl','jobicy','fh-rss','freelancer-rss']:['fl','jobicy','fh-rss','freelancer-rss'].includes(source)?[source]:[]
         if(names.length){
           const key=name=>JSON.stringify([space,name])
           const missing=names.filter(name=>!(Date.now()-cached.get(key(name))?.updated<60000))
           if(missing.length){
-            const data=await edge({action:'search',source:missing.length===2?'all':missing[0],profile,team:space||null})
+            const data=await edge({action:'search',source:missing.length>1?'all':missing[0],subset:missing,profile,team:space||null})
             if(!live())return
             if(!Array.isArray(data.jobs))throw Error()
             for(const name of missing)cached.set(key(name),{updated:Date.now(),checked:data.checked?.[name],error:data.errors?.[name],jobs:data.jobs.filter(j=>(j.source||'fl')===name)})
@@ -156,12 +156,12 @@ const Prospects=(()=>{
           updated=Math.min(...parts.map(x=>x.updated))
           feed={jobs:parts.flatMap(x=>x.jobs)}
           if(!current())return
-          const info=names.map((name,i)=>(name==='fl'?'FL.ru':'Jobicy')+' · '+(parts[i].error?t('недоступно ','unavailable ')+Number(parts[i].error):t('проверено ','checked ')+(parts[i].checked??'—'))).join(' / ')
+          const info=names.map((name,i)=>(name==='fl'?'FL.ru':name==='freelancer-rss'?'Freelancer.com':name==='fh-rss'?'Freelancehunt':'Jobicy')+' · '+(parts[i].error?t('недоступно ','unavailable ')+Number(parts[i].error):t('проверено ','checked ')+(parts[i].checked??'—'))).join(' / ')
           if(parts.every(x=>x.error)){status.textContent=info;return}
-          const items=feed.jobs.filter(j=>(!j.expires||Date.parse(j.expires)>Date.now())&&(!hotOnly||(Date.parse(j.date)<=Date.now()&&Date.now()-Date.parse(j.date)<=172800000))&&(j.source==='jobicy'?/^https:\/\/jobicy\.com\/jobs\/[a-z0-9-]{2,200}\/?$/:/^https:\/\/www\.fl\.ru\/projects\/\d+\/[a-z0-9_-]+\.html$/).test(j.url)&&
+          const items=feed.jobs.filter(j=>(!j.expires||Date.parse(j.expires)>Date.now())&&(!hotOnly||(Date.parse(j.date)<=Date.now()&&Date.now()-Date.parse(j.date)<=172800000))&&(j.source==='freelancer-rss'?/^https:\/\/www\.freelancer\.com\/projects\/[a-z0-9_-]{1,65}\/[a-z0-9_-]{1,175}$/i:j.source==='fh-rss'?/^https:\/\/freelancehunt\.com\/en\/project\/[a-z0-9_-]{1,175}\/[1-9]\d{0,10}\.html$/i:j.source==='jobicy'?/^https:\/\/jobicy\.com\/jobs\/[a-z0-9-]{2,200}\/?$/:/^https:\/\/www\.fl\.ru\/projects\/\d+\/[a-z0-9_-]+\.html$/).test(j.url)&&
             permitted(j.title+' '+j.evidence,profile))
           status.textContent=info+' · '+t('Найдено для проверки','Found for review')+' · '+items.length+(updated?' · '+t('Обновлено','Updated')+' '+new Date(updated).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'')
-          list.innerHTML=items.map(j=>card('<small>'+(j.source==='jobicy'?'Jobicy':'FL.ru')+'</small><a target="_blank" rel="noopener noreferrer" href="'+esc(j.url)+'">'+esc(j.title)+'</a><p>'+esc(j.date)+'</p><p>'+esc(j.evidence)+'</p><small>'+t('Бюджет и срок не подтверждены. Отклик только на площадке. ','Budget and deadline unverified. Respond on-platform only. ')+'</small>')).join('')
+          list.innerHTML=items.map(j=>card('<small>'+(j.source==='freelancer-rss'?'Freelancer.com':j.source==='fh-rss'?'Freelancehunt':j.source==='jobicy'?'Jobicy':'FL.ru')+'</small><a target="_blank" rel="noopener noreferrer" href="'+esc(j.url)+'">'+esc(j.title)+'</a><p>'+esc(j.date)+'</p><p>'+esc(j.evidence)+'</p><small>'+t('Бюджет и срок не подтверждены. Отклик только на площадке. ','Budget and deadline unverified. Respond on-platform only. ')+'</small>')).join('')
           return
         }
         feed=importing?JSON.parse(await file.text()):await edge({action:'search',source,profile,team:space||null})

@@ -51,7 +51,7 @@ export async function handle(req,env,request=fetch){
     const user=await request(env('SUPABASE_URL')+'/auth/v1/user',{headers:{authorization,apikey:env('SUPABASE_ANON_KEY')},redirect:'error',signal:AbortSignal.timeout(5000)})
     const caller=user.ok && await user.json()
     if(!caller.id||!caller.email_confirmed_at)return reply({},401)
-    const {action,profile,signal,match,language,team=null,source="api"}=await req.json()
+    const {action,profile,signal,match,language,team=null,source="api",subset}=await req.json()
     if(team!==null && (typeof team!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(team)))return reply({},400)
     async function reserve(){
       const check=await request(env('SUPABASE_URL')+'/rest/v1/rpc/reserve_prospect',{
@@ -87,7 +87,7 @@ export async function handle(req,env,request=fetch){
     if(action!=='search')return reply({},400)
     const blocked=await reserve()
     if(blocked)return blocked
-    if(['all','fl','jobicy'].includes(source))return reply(await projects(source,request))
+    if(['all','fl','jobicy','fh-rss','freelancer-rss'].includes(source))return reply(await projects(source,request,subset))
     if(!['api','ted','both'].includes(source)||profile==='armenia')return reply({},400)
     async function uk(){
     const url=new URL('https://www.find-tender.service.gov.uk/api/1.0/ocdsReleasePackages')

@@ -18,7 +18,37 @@ function parseJobs(xml,now=Date.now()){
 
 const jobicy='https://jobicy.com/api/jobs'
 const query=new URLSearchParams({type:'contract',tag:'legal,immigration,citizenship,compliance,contract drafting,legal research',count:'100',order:'match'})
-const endpoints={fl:flFeed,jobicy:jobicy+'?'+query}
+// Public English RSS only. Match locally; never send descriptions or names to clients.
+function legalRSS(xml,freelancer,now=Date.now()){
+ if(!/<rss\b/i.test(xml)||!xml.includes('</channel>')||!xml.includes('</rss>')||/<!DOCTYPE|<!ENTITY/i.test(xml))throw Error()
+ const results=new Map()
+ for(const match of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)){
+  const part=match[1]
+  if(part.length>24000)continue
+  const values=tag=>Array.from(part.matchAll(new RegExp('<'+tag+'\\b[^>]*>([\\s\\S]*?)</'+tag+'>','gi')),m=>m[1].trim().replace(/^<!\[CDATA\[|\]\]>$/g,'').trim())
+  if(!freelancer&&!values('category').some(x=>/^Legal Services$/i.test(x)))continue
+  const url=values('link')[0]||'',slug=freelancer?url.match(/^https:\/\/www\.freelancer\.com\/projects\/[a-z0-9_-]{1,65}\/([a-z0-9_-]{1,175})\/?$/i):url.match(/^https:\/\/freelancehunt\.com\/en\/project\/([a-z0-9_-]{1,175})\/([1-9]\d{0,10})\.html$/i)
+  if(!slug||/\d{7}|(?:\d[-_]){5}/.test(slug[1]))continue
+  const time=Date.parse(values('pubDate')[0])
+  if(!(time<=now&&now-time<604800000))continue
+  const s=[values('title')[0],values('description')[0]].join(' ').replace(/<[^>]*>|&(?:lt|gt|nbsp|amp);/gi,' ').replace(/\s+/g,' ').trim()
+  if(!s||restricted.test(s)||/pro bono|unpaid|free advice|vacancy|job opening|salary|ongoing|subscription|full.time|attorney|штат|вакан|зарплат|безкоштов|бесплат|депозит|підписк|постійна робота|пропоную послуги|предлагаю услуги/i.test(s))continue
+  const title=/armenian citizenship|citizenship of armenia|гражданств[аоуе] армении|громадянств[ао] вірменії|հայաստանի քաղաքացիություն/i.test(s)?'Armenian citizenship':
+   /russian (law|compliance)|российск.{0,5} прав|комплаенс|російськ.{0,5} прав/i.test(s)?'Russian compliance':
+   /legal research|правов.{0,6} исследован|правов.{0,6} досліджен|իրավական հետազոտ/i.test(s)?'Legal research':
+   /\b(contracts?|agreements?)\b|договор|договір|угод[аиу]|պայմանագիր/i.test(s)?'Contract / agreement':'Legal Services'
+  if(freelancer){
+   const tags=[...values('category'),...values('coop:keyword')].join(' ')
+   if(!/\b(?:legal|lawyer|law|contract drafting|contract review|immigration law|paralegal|legal research|legal writing|legal consultation|legal assistance|legal advice|legal analysis|legal documentation|legal translation|corporate law|legal services|legal contracts|contracts)\b/i.test(tags)&&
+      !/armenian citizenship|citizenship of armenia|russian (?:law|compliance)|legal research|contract (?:drafting|review)/i.test(s))continue
+   if(!/\bbudget\s*:/i.test(s)||/hourly|per hour|\/hr|per month|smart contract|blockchain|web development|copyright.free|legal disclaimer only/i.test(s))continue
+  }
+  const canonical=url.replace(/\/$/,'')
+  results.set(freelancer?canonical:slug[2],{url:canonical,date:new Date(time).toISOString(),title,evidence:freelancer?'Freelancer.com · RSS':'Freelancehunt · Legal Services'})
+ }
+ return [...results.values()]
+}
+const endpoints={'freelancer-rss':'https://www.freelancer.com/rss.xml','fh-rss':'https://freelancehunt.com/en/projects.rss',fl:flFeed,jobicy:jobicy+'?'+query}
 const blockedUntil=new Map()
 const restricted=/licen[cs]ed|licen[cs]e required|admitted to|must be certified|bar admission|admitted to|member of the bar|attorney required|qualified solicitor|local counsel|адвокат|лицензи|аттестац|լիցենզի|արտոնագ|deposit|pay to apply|full[- ]time|permanent position|ongoing (?:role|work|engagement)|recurring|weekly commitment|monthly retainer|permanent role|part[- ]time/i
 export function contracts(data,now=Date.now()){
@@ -49,8 +79,8 @@ export function contracts(data,now=Date.now()){
  }
  return rows
 }
-export async function projects(source,request){
- const names=source==='all'?['fl','jobicy']:[source]
+export async function projects(source,request,subset){
+ const names=source==='all'?Object.keys(endpoints).filter(k=>!Array.isArray(subset)||subset.includes(k)):[source]
  const parts=await Promise.all(names.map(async name=>{
   if(!Object.hasOwn(endpoints,name))throw Error()
   if(blockedUntil.get(name)>Date.now())return {name,error:429}
@@ -76,8 +106,8 @@ export async function projects(source,request){
    const body=await read(endpoints[name])
    if(name==='fl'&&!body.includes('</channel>'))throw Error()
    const page=name==='jobicy'?JSON.parse(body):null
-   let rows=name==='fl'?parseJobs(body):contracts(page)
-   const checked=page?page.jobs.length:Math.min(100,body.split('<item>').length-1)
+   let rows=name==='fl'?parseJobs(body):page?contracts(page):legalRSS(body,name==='freelancer-rss')
+   const checked=page?page.jobs.length:name!=='fl'?(body.match(/<item\b/gi)||[]).length:Math.min(100,body.split('<item>').length-1)
    if(page&&rows.length){
     const ids=[...new Set(rows.map(x=>x.id))]
     const status=JSON.parse(await read(jobicy+'/status?ids='+ids.join(',')))

@@ -3,7 +3,16 @@ import {createHmac} from 'node:crypto'
 import {telegram} from '../supabase/functions/prism-telegram/handler.mjs'
 const key=crypto.randomUUID(),seen=new Set(),messages=[]
 let calls=0,status=200
+const fh='https://freelancehunt.com/en/project/example/234567.html',fr='https://www.freelancer.com/projects/legal/example'
+function rss(url,category='Legal Services',title='Contract review',date=new Date().toUTCString()){
+ const item='<item><title><![CDATA['+title+']]></title><category>'+category+'</category><link>'+url+'</link><pubDate>'+date+'</pubDate><description><![CDATA[<b>Synthetic private@example.org</b> Budget: $100]]></description></item>'
+ return '<rss><channel>'+item+item+'</channel></rss>'
+}
 async function request(url,opt){
+ if(url==='https://freelancehunt.com/en/projects.rss'||url==='https://www.freelancer.com/rss.xml'){
+   assert.equal(opt.headers,undefined)
+   return new Response(rss(url.includes('hunt')?fh:fr),{status})
+ }
  if(url.endsWith('/bot_click')){
   const {p}=JSON.parse(opt.body)
   if(p.chat!=='1234')return Response.json(null)
@@ -40,6 +49,7 @@ assert.equal(calls,0)
 await click(4,'law')
 await click(4,'law')
 assert.equal(messages.length,1)
+assert.ok(messages[0].includes(fr)&&messages[0].includes(fh))
 assert.ok(messages[0].includes('https://jobicy.com/jobs/987-demo'))
 assert.equal(messages[0].split('123456').length,2)
 await click(5,'armenia')
@@ -81,3 +91,19 @@ let retries=0
 const throttled=async()=>{retries++;return new Response(null,{status:429,headers:{'retry-after':'120'}})}
 for(let i=0;i<2;i++)assert.equal((await projects('jobicy',throttled)).errors.jobicy,429)
 assert.equal(retries,1)
+
+for(const [name,url] of [['fh-rss',fh],['freelancer-rss',fr]]){
+ const result=await projects(name,async()=>new Response(rss(url)))
+ assert.equal(result.checked[name],2)
+ assert.equal(result.jobs.length,1)
+ assert.equal(result.jobs[0].url,url)
+ assert.ok(!JSON.stringify(result).includes('private@'))
+ for(const xml of [rss(url+'?a'),rss(url.replace('https://','https://bad.')),rss(url,'Photography','Logo'),rss(url,'Legal Services','Licensed attorney'),rss(url,'Legal Services','Contract review','2000-01-01')]){
+  assert.equal((await projects(name,async()=>new Response(xml))).jobs.length,0)
+ }
+}
+const two=await projects('all',async u=>u.includes('hunt')?new Response(rss(fh)):new Response(null,{status:429}),['fh-rss','freelancer-rss'])
+assert.equal(two.jobs.length,1)
+assert.equal(two.errors['freelancer-rss'],429)
+assert.deepEqual(Object.keys(two.checked),['fh-rss'])
+console.log('PASS public legal RSS, isolated throttling, date, category, original, privacy and owner menu')

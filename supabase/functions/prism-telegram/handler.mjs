@@ -10,28 +10,28 @@ async function buttons(update,authorize,request,token){
  if(!state)return done(204)
  const post=(method,obj)=>request('https://api.telegram.org/bot'+token+'/'+method,{method:'POST',redirect:'error',signal:AbortSignal.timeout(4000),headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)})
  if(c)await post('answerCallbackQuery',{callback_query_id:c.id}).catch(()=>{})
- const labels={menu:'Выберите направление поиска на FL.ru и Jobicy (разовые контракты).',limited:'Лимит поиска. Интервал 60 секунд, до 10 запросов в день на человека и 50 на проект.',error:'Лента недоступна. Поиск не выполнен.',403:'FL.ru отказал в доступе (403). Поиск не выполнен.',empty:'Кандидатов в ленте нет (0).',ok:'Есть кандидаты для ручной проверки. Оплата и доступность не подтверждены.'}
+ const labels={menu:'Выберите направление поиска на Freelancer.com (20), Freelancehunt (50), FL.ru и Jobicy (разовые контракты).',limited:'Лимит поиска. Интервал 60 секунд, до 10 запросов в день на человека и 50 на проект.',error:'Лента недоступна. Поиск не выполнен.',403:'FL.ru отказал в доступе (403). Поиск не выполнен.',empty:'Кандидатов в ленте нет (0).',ok:'Есть кандидаты для ручной проверки. Оплата и доступность не подтверждены.'}
  let result=state.state,links=''
  if(result==='status')labels.status='Последний ручной поиск: '+(labels[state.previous]||'нет результата')
  if(['law','armenia'].includes(result)){
   try{
    const {jobs,errors,checked}=await projects('all',request)
-   for(const name of ['fl','jobicy'])links+='\n'+(name==='fl'?'FL.ru':'Jobicy')+' · '+(errors[name]||'проверено '+checked[name])
+   for(const name of ['fl','jobicy','fh-rss','freelancer-rss'])links+='\n'+(name==='fl'?'FL.ru':name==='freelancer-rss'?'Freelancer.com':name==='fh-rss'?'Freelancehunt':'Jobicy')+' · '+(errors[name]||'проверено '+checked[name])
    links+='\nJobicy · первая страница, задержка 3 ч'
-   if(Object.keys(errors).length===2)result='error'
+   if(Object.keys(errors).length===4)result='error'
    else{
     const found=new Map()
     for(const j of jobs){
       const am=/гражданств[аоуе] армении|armenian citizenship|citizenship of armenia|հայաստանի քաղաքացիություն/i.test(j.title+' '+j.evidence)
       if(am!==(result==='armenia')||j.url.length>320||/\d{8}/.test(j.url.split('/').pop())||/licensed attorney|bar admission|лицензи|статус адвоката/i.test(j.title+' '+j.evidence))continue
-      found.set(j.url,(j.source==="fl"?"FL.ru":"Jobicy")+" · "+j.date.slice(0,10))
+      found.set(j.url,(j.source==="fl"?"FL.ru":j.source==="freelancer-rss"?"Freelancer.com":j.source==="fh-rss"?"Freelancehunt":"Jobicy")+" · "+j.date.slice(0,10))
   
     }
     links+='\nНа проверку · '+found.size+' (до 5 ссылок)' 
     result=found.size?'ok':'empty'
     const entries=[...found]
-    const first=entries.find(x=>x[0].startsWith('https://jobicy.com/'))
-    if(first)entries.unshift(...entries.splice(entries.indexOf(first),1))
+    const first=[...new Map(entries.map(x=>[new URL(x[0]).hostname,x])).values()]
+    entries.splice(0,entries.length,...first,...entries.filter(x=>!first.includes(x)))
     for(const [url,date] of entries.slice(0,5))links+='\n'+date+' · '+url
    }
   }catch{result='error'}

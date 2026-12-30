@@ -116,7 +116,13 @@ for(const lang of ['ru','en']){
   await pending
   assert.equal(fields.source.value,'all')
   assert.equal(picked,1)
-  assert.equal(sent.source,'jobicy')
+  assert.equal(sent.source,'all')
+  assert.equal(sent.subset.join(','),'jobicy,fh-rss,freelancer-rss')
+  for(const source of ['fh-rss','freelancer-rss']){
+    fields.source.value=source
+    await submit()
+    assert.equal(requests,2)
+  }
   fields.source.value='jobicy'
   await submit()
   fields.source.value='all'
