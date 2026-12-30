@@ -1172,7 +1172,7 @@ async function telegramPanel(action='status'){
       (!data.code?'<a href="https://t.me/KonturTriadaBot" target="_blank" rel="noopener noreferrer">@KonturTriadaBot</a>':'')+
       '<p role="status">'+(data.linked&&data.enabled?t('Уведомления включены','Notifications on'):t('Уведомления выключены','Notifications off'))+' · '+
       (data.automatic&&data.enabled&&data.intake?t('Автоуведомления разрешены','Automatic alerts opted in'):t('Автоуведомления выключены','Automatic alerts off'))+'</p>'+
-      '<small>'+t('Автоуведомления касаются только прямых платных заявок. Для доставки нужен серверный планировщик.','Automatic alerts cover direct paid requests only. Delivery requires a server scheduler.')+'</small>'+
+      '<small>'+t('Автоуведомления касаются только прямых платных заявок. Доставка зависит от настройки сервера.','Automatic alerts cover direct paid requests only. Delivery depends on server configuration.')+'</small>'+
       (data.linked?(data.enabled?button('Выключить','Disable','off'):button('Включить','Enable','on'))+
         button('Отвязать Telegram','Unlink Telegram','unlink'):
         data.code&&/^[a-f0-9]{32}$/.test(data.code)?'<p>'+t('Отправьте эту команду в личный чат @KonturTriadaBot в течение 5 минут. Не делитесь кодом.','Send this command in your private @KonturTriadaBot chat within 5 minutes. Never share the code.')+

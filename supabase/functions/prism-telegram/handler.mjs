@@ -101,7 +101,7 @@ export async function telegram(req,env,request=fetch){
     return r.status===204?null:r.json()
   }
   try{
-    let payload={}
+    let payload={},direct=false
     if(!dispatch){
       if(update?.callback_query||/^\/(start|menu)(@KonturTriadaBot)?$/i.test(update?.message?.text||''))return await buttons(update,p=>rpc('buttons',p),request,token)
       const edited=update?.edited_message!=null
@@ -123,16 +123,19 @@ export async function telegram(req,env,request=fetch){
           {ref:part.file_id,label:String(part.file_name||'').replace(/[\\/\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'_').slice(0,100),
             bytes:Number.isSafeInteger(part.file_size)&&part.file_size>0?part.file_size:null}:undefined
         const handle=/^[a-zA-Z][a-zA-Z0-9_]{4,31}$/.test(m.from.username||'')?m.from.username:null
+        const intent=!edited&&!m.forward_origin&&!m.forward_date&&!m.via_bot&&!m.is_automatic_forward&&!m.reply_to_message&&media==='text'&&handle?qualify(body):{}
         const status=await rpc(edited?'edit':'receive',{edited:m.edit_date,command,update:update.update_id,message:m.message_id,published:m.date,
           chat:String(id),sender:await senderKey(token,id),handle,media,body,file,
-          ...(!edited&&!m.forward_origin&&!m.forward_date&&!m.via_bot&&!m.is_automatic_forward&&!m.reply_to_message&&media==='text'&&handle?qualify(body):{})})
-        return done(status==='limited'?429:['stored','duplicate','ignored'].includes(status)?204:503)
+          ...intent})
+        // Only wake the existing owner outbox. Never derive a destination from the sender.
+        direct=status==='stored'&&!!intent.category&&env('PRISM_TELEGRAM_DIRECT')==='1'
+        if(!direct)return done(status==='limited'?429:['stored','duplicate','ignored'].includes(status)?204:503)
       }
-      if(m.forward_origin||m.forward_date||m.via_bot)return done(204)
-      payload={chat:String(id),digest:hex(await crypto.subtle.digest('SHA-256',bytes(code)))}
+      else if(m.forward_origin||m.forward_date||m.via_bot)return done(204)
+      else payload={chat:String(id),digest:hex(await crypto.subtle.digest('SHA-256',bytes(code)))}
     }
     for(let i=0;i<(dispatch?4:1);i++){
-      const item=await rpc(dispatch?'next':'bind',payload)
+      const item=await rpc(dispatch||direct?'next':'bind',payload)
       if(!item)break
       if(!/^[1-9]\d{0,15}$/.test(item.chat)||!item.claim)throw Error()
       const test=item.category==='test'

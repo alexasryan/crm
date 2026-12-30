@@ -13,7 +13,8 @@ export async function checkTelegram(db,a,b){
  await assert.rejects(as('authenticated',a,()=>query("select telegram_worker('next','{}')")))
  const secret=crypto.randomUUID(),dispatch=secret+secret
  const header=createHmac('sha256',secret).update('prism-telegram-webhook-v1').digest('hex')
- const env=k=>({SUPABASE_SERVICE_ROLE_KEY:'fake',SUPABASE_URL:'https://synthetic.invalid',PRISM_TELEGRAM_BOT_TOKEN:secret,PRISM_TELEGRAM_DISPATCH_SECRET:dispatch})[k]
+ let direct=false
+ const env=k=>({PRISM_TELEGRAM_DIRECT:direct?'1':'0',SUPABASE_SERVICE_ROLE_KEY:'fake',SUPABASE_URL:'https://synthetic.invalid',PRISM_TELEGRAM_BOT_TOKEN:secret,PRISM_TELEGRAM_DISPATCH_SECRET:dispatch})[k]
  let sends=0,throttle=false
  const mock=async(url,opt)=>{
    const input=JSON.parse(opt.body)
@@ -87,7 +88,12 @@ export async function checkTelegram(db,a,b){
  assert.equal(await total(),2)
  await settings(a,'auto_on')
  throttle=false
+ direct=true
  await intake(14,urgent.replace('9500','7000'))
+ assert.equal(sends,5)
+ await intake(14,urgent.replace('9500','7000'))
+ assert.equal(sends,5)
+ direct=false
  await send('dispatch',dispatch)
  await send('dispatch',dispatch)
  assert.equal(sends,5)
