@@ -76,8 +76,9 @@ for(const lang of ['ru','en']){
   const form={elements:fields,querySelector:()=>({})}
   const root={isConnected:true,querySelector:()=>form,children:[{},{},{append(){}}]}
   const el=k=>k==='#prospects'?root:nodes[k]??={classList:{toggle(){}},close(){},lastElementChild:{lastElementChild:{remove(){}}},querySelectorAll:()=>[]}
-  let commits=0,consent=false
-  const ctx=vm.createContext({crypto,lang,cloud:true,ready:true,busy:false,locale:()=>lang,NodeFilter:{SHOW_TEXT:4},
+  let commits=0,consent=false,clock=Date.now()
+  const TestDate=class extends Date{static now(){return clock}}
+  const ctx=vm.createContext({crypto,lang,account:'synthetic',Date:TestDate,cloud:true,ready:true,busy:false,locale:()=>lang,NodeFilter:{SHOW_TEXT:4},
     Option:class{},window:{},scrollTo(){},document:{querySelector:el,body:el('body'),createElement:()=>record,documentElement:{},
       createTreeWalker:()=>({nextNode:()=>false})},confirm:()=>consent,boot(){},async persist(){commits++;await write(ctx.snapshot().rows[0]);ctx.baseline=ctx.snapshot()},
     supa:{rpc:async(_,{op,args})=>{
@@ -92,14 +93,15 @@ for(const lang of ['ru','en']){
   assert.ok(!root.innerHTML.includes('value="ted"')&&!root.innerHTML.includes('value="api"'))
   const invoke=ctx.supa.functions.invoke
   const submit=()=>form.onsubmit({preventDefault(){}})
-  let sent
-  ctx.supa.functions.invoke=async(_,v)=>{sent=v.body;return {data:{jobs:[]}}}
-  await submit()
+  let sent, requests=0
+  ctx.supa.functions.invoke=async(_,v)=>{requests++;sent=v.body;return {data:{jobs:[]}}}
+  await Promise.all([submit(),submit()])
+  assert.equal(requests,1)
   assert.equal(sent.source,'fl')
   fields.profile.value='armenia'
   form.onchange({target:fields.profile})
   await submit()
-  assert.equal(sent.profile,'armenia')
+  assert.equal(requests,1) // same public feed for both filters
   assert.equal(sent.source,'fl')
   fields.source.value='ru'
   form.onchange({target:fields.source})
@@ -111,6 +113,8 @@ for(const lang of ['ru','en']){
   await pending
   assert.equal(fields.source.value,'fl')
   assert.equal(picked,1)
+  assert.equal(requests,1)
+  clock+=61000
   for(const status of [401,403,429,502]){
     ctx.supa.functions.invoke=async()=>({error:{context:{status}}})
     await submit()
