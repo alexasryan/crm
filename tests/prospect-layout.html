@@ -21,15 +21,15 @@ for(const width of [375,393,1440])for(const lang of ['ru','en']){
    s.onload=resolve;s.onerror=reject;s.src=src;d.body.append(s)
  })
  Object.assign(w,{lang,cloud:true,ready:true,busy:false,locale:()=>lang,boot(){},persist(){},
-   supa:{rpc:async()=>({data:[]}),functions:{invoke:async()=>({data:{releases:[{
+   supa:{rpc:async()=>({data:[]}),functions:{invoke:async()=>({data:{jobs:[{url:'https://www.fl.ru/projects/123456/test.html',title:'Armenian citizenship',date:new Date().toISOString(),evidence:'Synthetic'}],releases:[{
      id:'000001-2026',tag:['tender'],buyer:{name:'Example'.repeat(12)},date:new Date().toISOString(),
      tender:{title:'Legal services',status:'active',tenderPeriod:{endDate:new Date(Date.now()+86400000).toISOString()}}
    }]}})}}})
  for(const src of ['icons.js','i18n.js','prospects.js','app.js'])await script(src)
  w.go(13)
- d.querySelector('#prospects form').requestSubmit()
+ d.querySelector('#prospects button[name=hot]').click()
  await new Promise(resolve=>w.requestAnimationFrame(resolve))
- const ok=d.querySelector('#prospects textarea')&&[d.documentElement,...d.querySelectorAll('#prospects, #prospects .card, #prospects button')].every(n=>n.scrollWidth<=n.clientWidth+1)
+ const ok=d.querySelector('#prospects a[href*="123456"]') && d.querySelector('#prospects input[type=file]').offsetWidth===0&&[d.documentElement,...d.querySelectorAll('#prospects, #prospects .card, #prospects button')].every(n=>n.scrollWidth<=n.clientWidth+1)
  out.textContent+='\n'+lang+' '+width+' '+(ok?'PASS':'FAIL')
 }
 </script>

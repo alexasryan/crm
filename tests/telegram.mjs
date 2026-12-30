@@ -1,3 +1,4 @@
+import {download} from '../supabase/functions/prism-telegram-file/handler.mjs'
 import assert from 'node:assert/strict'
 import {telegram} from '../supabase/functions/prism-telegram/handler.mjs'
 import {createHmac} from 'node:crypto'
@@ -56,7 +57,7 @@ export async function checkTelegram(db,a,b){
  await intake(3,paid,{forward_origin:{}})
  await intake(4,paid,{date:date-3*86400})
  await intake(5,paid,{from:{id:8899,is_bot:false}})
- await intake(6,'',{document:{file_id:'ignored'},caption:'Synthetic document'})
+ await intake(6,'',{document:{file_id:'Synthetic_ID',file_name:'x.html',file_size:3},caption:'Synthetic document'})
  assert.equal(await total(),0)
  const actual=paid.replace('500','600')
  assert.equal((await intake(7,actual)).status,204)
@@ -95,6 +96,49 @@ export async function checkTelegram(db,a,b){
  await assert.rejects(settings(a,'queue'))
  assert.equal((await intake(15,'Wait for owner recovery')).status,503)
  await db.query("update auth.users set banned_until=null where id=$1",[a])
+ const attachment=(actor,id,reserve)=>as('service_role',a,()=>query('select telegram_attachment($1,$2,$3) v',[actor,id,reserve]))
+ await assert.rejects(attachment(b,6,true))
+ await assert.rejects(as('authenticated',a,()=>query("select telegram_attachment(auth.uid(),6,true)")))
+ const inbox=await settings(a,'queue')
+ assert.ok(!JSON.stringify(inbox).includes('Synthetic_ID'))
+ assert.equal(inbox.entries.find(x=>x.id==='6').attachment.label,'x.html')
+ const callFile=async(actor,id,mode='normal')=>{
+  const req=new Request('https://mock.invalid/file',{method:'POST',headers:{Origin:'https://alexasryan.github.io',Authorization:'Bearer synthetic'},body:JSON.stringify({id})})
+  return download(req,k=>k==='SUPABASE_ANON_KEY'?'anon':env(k),async(url,opts)=>{
+   if(url.endsWith('/auth/v1/user'))return Response.json({id:actor,email_confirmed_at:'ok'})
+   if(url.endsWith('/rpc/telegram_attachment')){
+    const p=JSON.parse(opts.body)
+    try{return Response.json(await attachment(p.actor,p.request_no,p.reserve))}catch{return new Response(null,{status:403})}
+   }
+   assert.equal(opts.redirect,'error')
+   if(url.endsWith('/getFile'))return Response.json({ok:true,result:{file_size:mode==='large'?21000000:3,file_path:mode==='path'?'../bad':'documents/file_1.html'}})
+   assert.ok(url.endsWith('/documents/file_1.html'))
+   return new Response(mode==='oversize'?'html':'abc',{headers:{'Content-Type':'text/html'}})
+  })
+ }
+ assert.equal((await callFile(b,'6')).status,403)
+ assert.equal((await callFile(a,'6?')).status,400)
+ const file=await callFile(a,'6')
+ assert.equal(file.status,200)
+ assert.equal(file.headers.get('content-type'),'application/octet-stream')
+ assert.match(file.headers.get('content-disposition'),/^attachment/)
+ assert.match(file.headers.get('cache-control'),/no-store/)
+ assert.equal(await file.text(),'abc')
+ assert.equal((await callFile(a,'6')).status,429)
+ for(const [mode,status] of [['large',413],['oversize',413],['path',410]]){
+  await db.exec('update prism.bot_files set last_download=null')
+  assert.equal((await callFile(a,'6',mode)).status,status)
+ }
+ await intake(16,'',{photo:[{file_id:'bad/url'}]})
+ assert.equal((await callFile(a,'16')).status,403)
+ await assert.rejects(settings(b,'forget_file','6'))
+ await settings(a,'off')
+ assert.equal((await callFile(a,'6')).status,403)
+ await settings(a,'on')
+ await settings(a,'forget_file','6')
+ await intake(6,'',{document:{file_id:'Synthetic_ID'}})
+ assert.equal((await callFile(a,'6')).status,403)
+ console.log('PASS private file authorization, size, path, replay, disable, forget and headers')
  await settings(a,'off')
  await assert.rejects(settings(a,'auto_on'))
  assert.equal((await settings(a,'unlink')).linked,false)

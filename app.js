@@ -427,6 +427,7 @@ function draw() {
   main.innerHTML =
     "<div class=actions>" +
     controls +
+    (page===4&&cloud?btn("Telegram","go(10);telegramPanel().then(()=>telegramInbox())"):"") +
     select +
     (page === 10
       ? ""
@@ -1193,11 +1194,46 @@ async function telegramInbox(before=null){
     const entries=data.entries
     box.innerHTML=entries.map(x=>card('<strong>№ '+esc(x.id)+' · '+esc(new Date(x.published).toLocaleString(locale()))+'</strong>'+
       '<p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(x.body)+'</p>'+
-      (x.media==='text'?'':'<p>'+t('Без загрузки вложения','Attachment not downloaded')+' · '+esc(x.media)+'</p>')+
+      (x.media==='text'?'':'<p>'+t('Вложение','Attachment')+' · '+esc(x.media)+'</p>')+
+      (x.attachment?'<p style="overflow-wrap:anywhere">'+esc(x.attachment.label)+' · '+esc(x.attachment.bytes??'?')+' B</p>'+
+        (x.attachment.bytes>20000000?t('Больше 20 МБ','Over 20 MB'):btn(t('Скачать безопасно как .bin','Download as .bin'),'','', 'data-get="'+esc(x.id)+'"'))+
+        btn(t('Забыть вложение','Forget attachment'),'','', 'data-forget="'+esc(x.id)+'"')+'<small role="status"></small>':'')+
       (x.deadline?'<p>'+t('Заявленный срок','Stated deadline')+' · '+esc(new Date(x.deadline).toLocaleString(locale()))+'</p>':'')+
       (/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(x.handle||'')?'<span>@'+esc(x.handle)+'</span>':t('Нет публичного имени','No public username'))
     )).join('')||t('Заявок нет','No requests')
+    box.insertAdjacentHTML('afterbegin','<h3>'+t('Личные заявки Telegram','Private Telegram requests')+'</h3><details><summary>'+t('Как распознаются заявки','Request format')+'</summary><p>'+
+      t('Только прямые сообщения боту с публичным именем. Это не поиск по каналам. Три строки, третья — будущий срок UTC в пределах 30 дней.','Direct messages with a public username only. No channel search. Use three lines with a future UTC deadline within 30 days.')+
+      '</p><p style="overflow-wrap:anywhere">'+t('Оплачу помощь с гражданством Армении','I will pay for Armenian citizenship assistance')+'<br>500 EUR<br>YYYY-MM-DDTHH:mmZ</p><p>'+t('Для срочного заказа первая строка — Срочно оплачу юридическую помощь','For urgent work start with Urgent: I will pay for legal help')+'</p></details>')
     if(before)box.innerHTML+=btn(t('К новым','Newest'),'telegramInbox()')
+    for(const button of box.querySelectorAll('[data-get],[data-forget]'))button.onclick=async()=>{
+      const id=button.dataset.get||button.dataset.forget
+      const msg=button.parentElement.querySelector('[role=status]')
+      if(!ready||!cloud||!button.isConnected||!/^\d+$/.test(id))return
+      button.disabled=true
+      try{
+        if(button.dataset.forget){
+          if(!confirm(t('Удалить ссылку на файл только из Prism? Сообщение останется.','Remove the file reference from Prism only? The message stays.')))return
+          const {error}=await supa.rpc('telegram_settings',{action_name:'forget_file',original:id})
+          if(error)throw error
+          await telegramInbox(before)
+          return
+        }
+        msg.textContent=tr('Loading…')
+        const {data,error}=await supa.functions.invoke('prism-telegram-file',{body:{id}})
+        if(error||!(data instanceof Blob)||!data.size||data.size>20000000)throw error||Error()
+        if(!button.isConnected||!cloud||!ready)return
+        const url=URL.createObjectURL(data),a=document.createElement('a')
+        a.download='prism-'+id+'.bin'
+        a.href=url
+        document.body.append(a)
+        a.click()
+        a.remove()
+        setTimeout(()=>URL.revokeObjectURL(url),60000)
+        msg.textContent=t('Проверьте файл перед открытием.','Scan the file before opening.')
+      }catch(e){
+        msg.textContent=e?.context?.status===413?t('Ограничение 20 МБ или размер не совпал','Over 20 MB or size mismatch'):t('Недоступно. Проверьте привязку и доступ к файлу.','Unavailable. Check your link and file access.')
+      }finally{button.disabled=false}
+    }
     if(entries.length===20){
       const next=document.createElement('button')
       next.textContent=t('Ранее','Older')

@@ -57,10 +57,14 @@ export async function telegram(req,env,request=fetch){
         const body=String(m.text??m.caption??'')
         if(/^\/start(?:@\w+)?(?:\s|$)/i.test(body)||/^\/(?:help|settings)$/.test(body))return done(204)
         if(!Number.isSafeInteger(m.message_id)||!Number.isSafeInteger(m.date)||body.length>4096)return done(400)
-        const media=['photo','document','voice','video','audio','contact','location','video_note','sticker'].find(k=>m[k])||(m.text?'text':'unsupported')
+        const media=['animation','photo','document','voice','video','audio','contact','location','video_note','sticker'].find(k=>m[k])||(m.text?'text':'unsupported')
+        const part=media==='photo'&&Array.isArray(m.photo)?m.photo.at(-1):m[media]
+        const file=!m.has_protected_content&&typeof part?.file_id==='string'&&/^[\w-]{8,512}$/.test(part.file_id)?
+          {ref:part.file_id,label:String(part.file_name||'').replace(/[\\/\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'_').slice(0,100),
+            bytes:Number.isSafeInteger(part.file_size)&&part.file_size>0?part.file_size:null}:undefined
         const handle=/^[a-zA-Z][a-zA-Z0-9_]{4,31}$/.test(m.from.username||'')?m.from.username:null
         const status=await rpc('receive',{update:update.update_id,message:m.message_id,published:m.date,
-          chat:String(id),sender:await senderKey(token,id),handle,media,body,
+          chat:String(id),sender:await senderKey(token,id),handle,media,body,file,
           ...(!m.forward_origin&&!m.forward_date&&!m.via_bot&&!m.is_automatic_forward&&!m.reply_to_message&&media==='text'&&handle?qualify(body):{})})
         return done(status==='limited'?429:['stored','duplicate','ignored'].includes(status)?204:503)
       }
