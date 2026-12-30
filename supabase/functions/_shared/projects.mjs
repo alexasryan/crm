@@ -10,21 +10,25 @@ function parseJobs(xml,now=Date.now()){
       !get('category').includes('Юриспруденция')||!(Date.parse(date)<=now&&now-Date.parse(date)<7*86400000)||
       !title||!evidence||/https?:|@|\d[\d ()-]{8}|ваканси|депозит|подписк|бесплат|зарплат|штат|предлагаю|платный доступ/i.test(title+evidence))continue
     const intent=/ищу|нужен|нужна|требуется|оплачу|готов[аы]? (нанять|оплатить)|looking for|will pay|փնտրում եմ/i.test(evidence)
-    if(!intent||!/оплачу|оплачиваем|готов[аы]? (заплатить|оплатить|нанять)|will pay|պատրաստ եմ վճարել|[1-9][0-9 ]{1,7}\s*(?:руб|₽|RUB|USD|EUR|AMD)/i.test(title+' '+evidence))continue
+    if(!intent)continue
     jobs.push({url,title:title.slice(0,120),date:new Date(date).toISOString(),evidence:evidence.slice(0,400)})
   }
   return jobs
 }
 
-const endpoints={fl:flFeed,jobicy:'https://jobicy.com/api/jobs'}
+const jobicy='https://jobicy.com/api/jobs'
+const query=new URLSearchParams({type:'contract',tag:'legal,immigration,citizenship,compliance,contract drafting,legal research',count:'100',order:'match'})
+const endpoints={fl:flFeed,jobicy:jobicy+'?'+query}
 const blockedUntil=new Map()
-const restricted=/licen[cs]ed|bar admission|admitted to|member of the bar|attorney required|qualified solicitor|local counsel|адвокат|лицензи|аттестац|լիցենզի|արտոնագ|deposit|pay to apply|full[- ]time|permanent position|ongoing role|part[- ]time/i
+const restricted=/licen[cs]ed|licen[cs]e required|admitted to|must be certified|bar admission|admitted to|member of the bar|attorney required|qualified solicitor|local counsel|адвокат|лицензи|аттестац|լիցենզի|արտոնագ|deposit|pay to apply|full[- ]time|permanent position|ongoing (?:role|work|engagement)|recurring|weekly commitment|monthly retainer|permanent role|part[- ]time/i
 export function contracts(data,now=Date.now()){
  if(!Array.isArray(data?.jobs)||data.jobs.length>100||data.jobs.some(j=>!Array.isArray(j?.jobTypeSlugs)))throw Error()
  const rows=[]
  for(const j of data.jobs){
   if(j?.jobTypeSlugs?.length!==1||j.jobTypeSlugs[0]!=='contract'||j.salaryPeriod||j.closed||j.expired||
      !/^https:\/\/jobicy\.com\/jobs\/[a-z0-9-]{2,200}\/?$/.test(j.url)||typeof j.jobDescription!=='string'||typeof j.jobTitle!=='string')continue
+  if(!Number.isSafeInteger(j.id)||j.id<=0||!j.url.startsWith('https://jobicy.com/jobs/'+j.id+'-'))continue
+  if(j.expiryDate!=null&&(typeof j.expiryDate!=='string'||!(Date.parse(j.expiryDate)>now)))continue
   const time=Date.parse(j.pubDate)
   if(!(time<=now&&now-time<604800000))continue
   const s=(j.jobTitle+' '+j.jobDescription.slice(0,60000).replace(/<[^>]{0,1024}>/g,' ')).replace(/\s+/g,' ')
@@ -41,7 +45,7 @@ export function contracts(data,now=Date.now()){
   const deadline=s.match(/deadline\s*:?\s*(\d{4}-\d\d-\d\d)\b/i)?.[1]
   if(/deadline/i.test(s)&&!(deadline&&Date.parse(deadline)>now))continue
   const geo=['USA','United States','Europe','UK','Anywhere','Canada','Germany','France','Worldwide'].includes(j.jobGeo)?' · '+j.jobGeo:''
-  rows.push({url:j.url,title,date:new Date(time).toISOString(),evidence:'Jobicy'+geo+' · '+money[1].toUpperCase()+' '+money[2]+(deadline?' · '+deadline:'')})
+  rows.push({id:j.id,expires:j.expiryDate||null,url:j.url,title,date:new Date(time).toISOString(),evidence:'Jobicy'+geo+' · '+money[1].toUpperCase()+' '+money[2]+(deadline?' · '+deadline:'')})
  }
  return rows
 }
@@ -51,12 +55,14 @@ export async function projects(source,request){
   if(!Object.hasOwn(endpoints,name))throw Error()
   if(blockedUntil.get(name)>Date.now())return {name,error:429}
   try{
-   const r=await request(endpoints[name],{redirect:'error',signal:AbortSignal.timeout(6500)})
+   const options={redirect:'error',signal:AbortSignal.timeout(6500)}
+   async function read(url){
+   const r=await request(url,options)
    if(r.status===429){
     const wait=r.headers.get('retry-after')
     blockedUntil.set(name,Math.max(Date.now()+60000,(/^\d+$/.test(wait)?Date.now()+Number(wait)*1000:Date.parse(wait))||0))
    }
-   if(!r.ok)return {name,error:[403,429].includes(r.status)?r.status:502}
+   if(!r.ok)throw r.status
    const reader=r.body.getReader(),decoder=new TextDecoder()
    let n=0,body=''
    while(true){
@@ -65,11 +71,21 @@ export async function projects(source,request){
     if((n+=value.length)>4000000){await reader.cancel();throw Error()}
     body+=decoder.decode(value,{stream:true})
    }
-   body+=decoder.decode()
+   return body+decoder.decode()
+   }
+   const body=await read(endpoints[name])
    if(name==='fl'&&!body.includes('</channel>'))throw Error()
-   const rows=name==='fl'?parseJobs(body):contracts(JSON.parse(body))
-   return {name,jobs:rows.filter(j=>!restricted.test(j.title+' '+j.evidence)).map(j=>({...j,source:name}))}
-  }catch{return {name,error:502}}
+   const page=name==='jobicy'?JSON.parse(body):null
+   let rows=name==='fl'?parseJobs(body):contracts(page)
+   const checked=page?page.jobs.length:Math.min(100,body.split('<item>').length-1)
+   if(page&&rows.length){
+    const ids=[...new Set(rows.map(x=>x.id))]
+    const status=JSON.parse(await read(jobicy+'/status?ids='+ids.join(',')))
+    if(status.success===false||!Array.isArray(status.jobs)||status.jobs.length!==ids.length)throw Error()
+    rows=rows.filter(x=>status.jobs.some(y=>y.id===x.id&&y.status==='active'))
+   }
+   return {name,checked,jobs:rows.filter(j=>!restricted.test(j.title+' '+j.evidence)).map(j=>({...j,source:name}))}
+  }catch(code){return {name,error:[403,429].includes(code)?code:502}}
  }))
- return {jobs:[...new Map(parts.flatMap(p=>p.jobs||[]).map(j=>[j.url,j])).values()],errors:Object.fromEntries(parts.filter(p=>p.error).map(p=>[p.name,p.error]))}
+ return {checked:Object.fromEntries(parts.filter(p=>!p.error).map(p=>[p.name,p.checked])),jobs:[...new Map(parts.flatMap(p=>p.jobs||[]).map(j=>[j.url,j])).values()],errors:Object.fromEntries(parts.filter(p=>p.error).map(p=>[p.name,p.error]))}
 }

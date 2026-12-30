@@ -12,7 +12,8 @@ async function request(url,opt){
   seen.add(p.id)
   return Response.json({state:p.event===9?'limited':p.cmd})
  }
- if(url==='https://jobicy.com/api/jobs')return Response.json({jobs:[{jobTitle:'Contract review',jobTypeSlugs:['contract'],url:'https://jobicy.com/jobs/987-demo',pubDate:new Date().toISOString(),jobDescription:'One-off project budget: USD 400'}]},{status})
+ if(url==='https://jobicy.com/api/jobs/status?ids=987')return Response.json({jobs:[{id:987,status:'active'}]})
+ if(url==='https://jobicy.com/api/jobs?type=contract&tag=legal%2Cimmigration%2Ccitizenship%2Ccompliance%2Ccontract+drafting%2Clegal+research&count=100&order=match')return Response.json({jobs:[{id:987,jobTitle:'Contract review',jobTypeSlugs:['contract'],url:'https://jobicy.com/jobs/987-demo',pubDate:new Date().toISOString(),jobDescription:'One-off project budget: USD 400'}]},{status})
  if(url.startsWith('https://www.fl.ru/')){
    assert.equal(opt.headers,undefined)
    calls++
@@ -56,19 +57,26 @@ assert.match(messages.at(-1),/Лимит/)
 console.log('PASS callback isolation, replay, dedupe, 403, errors, limits and status')
 
 const {projects,contracts}=await import('../supabase/functions/_shared/projects.mjs')
-const offer={jobTitle:'Legal research',jobTypeSlugs:['contract'],url:'https://jobicy.com/jobs/123-review',pubDate:new Date().toISOString(),jobDescription:'One-off project budget: USD 400'}
+const offer={id:123,jobTitle:'Legal research',jobTypeSlugs:['contract'],url:'https://jobicy.com/jobs/123-review',pubDate:new Date().toISOString(),jobDescription:'One-off project budget: USD 400'}
 for(const jobTitle of ['Legal research','Contract review','Russian compliance','Armenian citizenship','гражданство Армении','Հայաստանի քաղաքացիություն'])
  assert.equal(contracts({jobs:[{...offer,jobTitle}]}).length,1)
-for(const patch of [{salaryPeriod:'yearly'},{jobTitle:'Licensed legal research'},{jobDescription:'Ongoing'},{jobTypeSlugs:['full-time']},{pubDate:'2020-01-01'},{url:'https://jobicy.com.example/jobs/x'}])
+for(const patch of [{expiryDate:'2020-01-01'},{expiryDate:'invalid'},{salaryPeriod:'yearly'},{jobTitle:'Licensed legal research'},{jobDescription:'Ongoing'},{jobTypeSlugs:['full-time']},{pubDate:'2020-01-01'},{url:'https://jobicy.com.example/jobs/x'}])
  assert.equal(contracts({jobs:[{...offer,...patch}]}).length,0)
 const partial=await projects('all',async(u,o)=>{
  assert.equal(o.headers,undefined)
+ if(u.endsWith('/status?ids=123'))return Response.json({jobs:[{id:123,status:'active'}]})
  return u.includes('jobicy')?Response.json({jobs:[offer,offer]}):new Response(null,{status:403})
 })
 assert.equal(partial.jobs.length,1)
 assert.equal(partial.errors.fl,403)
 console.log('PASS public contracts, paid intent, eligibility exclusions, isolated failure and dedupe')
 
+assert.equal(partial.checked.jobicy,2)
+for(const status of ['unknown','closed']){
+ const r=await projects('jobicy',async u=>Response.json({jobs:u.includes('/status?')?[{id:123,status}]:[offer]}))
+ assert.equal(r.jobs.length,0)
+ assert.equal(r.checked.jobicy,1)
+}
 let retries=0
 const throttled=async()=>{retries++;return new Response(null,{status:429,headers:{'retry-after':'120'}})}
 for(let i=0;i<2;i++)assert.equal((await projects('jobicy',throttled)).errors.jobicy,429)

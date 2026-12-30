@@ -86,7 +86,7 @@ const Prospects=(()=>{
       <small>${t('Не подключены · ручной поиск и проверка требований к квалификации','Disconnected · search manually and verify qualifications')} · <a target="_blank" rel="noreferrer" href="https://www.upwork.com/freelance-jobs/legal-research/">Upwork</a> · <a target="_blank" rel="noreferrer" href="https://www.freelancer.com/jobs/legal-research/">Freelancer</a> · <a target="_blank" rel="noreferrer" href="https://www.weblancer.net/freelance/">Weblancer</a> · Freelancehunt (API) · GetFreelancer (RSS)</small>
       <input type="file" accept=".json" name="feed" hidden aria-label="JSON">
       <button type="button" name="hot">${t('Проверить свежие · гражданство Армении','Check recent · Armenian citizenship')} · 48 h</button>
-      <small>${t('FL.ru RSS и Jobicy (до 100 последних объявлений, только разовые контракты с бюджетом). Импорт также с Upwork, Freelancer и Weblancer. Проверьте заказ на площадке перед импортом.','FL.ru RSS and Jobicy (latest 100 listings, one-off contracts with a budget only). Import also supports Upwork, Freelancer and Weblancer. Verify each project before import.')}</small>
+      <small>${t('FL.ru RSS и Jobicy (первая страница, до 100 совпадений за 7 дней, задержка 3 ч). Импорт также с Upwork, Freelancer и Weblancer. Проверьте заказ на площадке перед импортом.','FL.ru RSS and Jobicy (first page, up to 100 matches over 7 days, 3 h delay). Import also supports Upwork, Freelancer and Weblancer. Verify each project before import.')}</small>
       <a href="PROSPECTS.md" target="_blank" rel="noopener">${t('Формат импорта JSON','JSON import format')}</a>
       <label>${t('Куда добавить контакт','Add contact to')}<select name="space"><option value="">${tr('Personal')}</option></select></label>
       <small role="status"></small>
@@ -150,17 +150,17 @@ const Prospects=(()=>{
             const data=await edge({action:'search',source:missing.length===2?'all':missing[0],profile,team:space||null})
             if(!live())return
             if(!Array.isArray(data.jobs))throw Error()
-            for(const name of missing)cached.set(key(name),{updated:Date.now(),error:data.errors?.[name],jobs:data.jobs.filter(j=>(j.source||'fl')===name)})
+            for(const name of missing)cached.set(key(name),{updated:Date.now(),checked:data.checked?.[name],error:data.errors?.[name],jobs:data.jobs.filter(j=>(j.source||'fl')===name)})
           }
           const parts=names.map(name=>cached.get(key(name)))
           updated=Math.min(...parts.map(x=>x.updated))
           feed={jobs:parts.flatMap(x=>x.jobs)}
           if(!current())return
-          const info=names.map((name,i)=>(name==='fl'?'FL.ru':'Jobicy')+' · '+(parts[i].error?t('недоступно ','unavailable ')+Number(parts[i].error):t('проверено','checked'))).join(' / ')
+          const info=names.map((name,i)=>(name==='fl'?'FL.ru':'Jobicy')+' · '+(parts[i].error?t('недоступно ','unavailable ')+Number(parts[i].error):t('проверено ','checked ')+(parts[i].checked??'—'))).join(' / ')
           if(parts.every(x=>x.error)){status.textContent=info;return}
-          const items=feed.jobs.filter(j=>(!hotOnly||(Date.parse(j.date)<=Date.now()&&Date.now()-Date.parse(j.date)<=172800000))&&(j.source==='jobicy'?/^https:\/\/jobicy\.com\/jobs\/[a-z0-9-]{2,200}\/?$/:/^https:\/\/www\.fl\.ru\/projects\/\d+\/[a-z0-9_-]+\.html$/).test(j.url)&&
+          const items=feed.jobs.filter(j=>(!j.expires||Date.parse(j.expires)>Date.now())&&(!hotOnly||(Date.parse(j.date)<=Date.now()&&Date.now()-Date.parse(j.date)<=172800000))&&(j.source==='jobicy'?/^https:\/\/jobicy\.com\/jobs\/[a-z0-9-]{2,200}\/?$/:/^https:\/\/www\.fl\.ru\/projects\/\d+\/[a-z0-9_-]+\.html$/).test(j.url)&&
             permitted(j.title+' '+j.evidence,profile))
-          status.textContent=info+' · '+t('На проверку','Unverified')+' · '+items.length+(updated?' · '+t('Обновлено','Updated')+' '+new Date(updated).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'')
+          status.textContent=info+' · '+t('Найдено для проверки','Found for review')+' · '+items.length+(updated?' · '+t('Обновлено','Updated')+' '+new Date(updated).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'')
           list.innerHTML=items.map(j=>card('<small>'+(j.source==='jobicy'?'Jobicy':'FL.ru')+'</small><a target="_blank" rel="noopener noreferrer" href="'+esc(j.url)+'">'+esc(j.title)+'</a><p>'+esc(j.date)+'</p><p>'+esc(j.evidence)+'</p><small>'+t('Бюджет и срок не подтверждены. Отклик только на площадке. ','Budget and deadline unverified. Respond on-platform only. ')+'</small>')).join('')
           return
         }

@@ -15,8 +15,9 @@ async function buttons(update,authorize,request,token){
  if(result==='status')labels.status='Последний ручной поиск: '+(labels[state.previous]||'нет результата')
  if(['law','armenia'].includes(result)){
   try{
-   const {jobs,errors}=await projects('all',request)
-   for(const name of ['fl','jobicy'])links+='\n'+(name==='fl'?'FL.ru':'Jobicy')+' · '+(errors[name]||'проверено')
+   const {jobs,errors,checked}=await projects('all',request)
+   for(const name of ['fl','jobicy'])links+='\n'+(name==='fl'?'FL.ru':'Jobicy')+' · '+(errors[name]||'проверено '+checked[name])
+   links+='\nJobicy · первая страница, задержка 3 ч'
    if(Object.keys(errors).length===2)result='error'
    else{
     const found=new Map()
@@ -26,6 +27,7 @@ async function buttons(update,authorize,request,token){
       found.set(j.url,(j.source==="fl"?"FL.ru":"Jobicy")+" · "+j.date.slice(0,10))
   
     }
+    links+='\nНа проверку · '+found.size+' (до 5 ссылок)' 
     result=found.size?'ok':'empty'
     const entries=[...found]
     const first=entries.find(x=>x[0].startsWith('https://jobicy.com/'))
