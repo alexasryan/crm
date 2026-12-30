@@ -63,12 +63,13 @@ const Prospects=(()=>{
       status.textContent=tr('Loading…')
       try{
         if(space && !(await team('rights',{team:space,kind:'Contacts'})).add)throw Error()
+        if(!current())return
         const file=f.feed.files[0]
         if(f.source.value==='file'&&(!file||file.size>5000000))throw Error()
-        const feed=f.source.value==='file'?JSON.parse(await file.text()):await edge({action:'search'})
+        const feed=f.source.value==='file'?JSON.parse(await file.text()):await edge({action:'search',team:space||null})
         if(!current())return
         const rows=shortlist(feed.releases,profile)
-        status.textContent=t('На проверку','Review')+' · '+rows.length+' / '+feed.releases.length
+        status.textContent=t('На проверку','Review')+' · '+rows.length+' / '+feed.releases.length+(feed.more?t(' · Только первая страница',' · First page only'):'')
         for(const x of rows){
           const item=document.createElement('div')
           item.className='card stack'
@@ -96,10 +97,11 @@ const Prospects=(()=>{
               ({none:'could you confirm the process for submitting a proposal?',price:'could you confirm the required pricing format?',call:'what time would suit you for a call within the permitted process?',unclear:'could you clarify the scope required?'}[signal.value]||'')
           }
           ai.onclick=async()=>{
+            if(!current()||ai.disabled)return
             if(!confirm(t('Передать TokenRouter только категории услуги, совпадения, языка и ответа?','Share only service, match, language and reply categories with TokenRouter?')))return
             ai.disabled=signal.disabled=accept.disabled=true
             try{
-              const r=await edge({action:'qualify',signal:signal.value,profile,language:lang,match:x.score===90?'title':'description'})
+              const r=await edge({action:'qualify',team:space||null,signal:signal.value,profile,language:lang,match:x.score===90?'title':'description'})
               reason='AI · '+r.score+'/100 · '+r.reason+(r.ready?t(' · Передать менеджеру',' · Refer to manager'):'')
               review.textContent=reason
               draft.value=r.draft
@@ -107,7 +109,7 @@ const Prospects=(()=>{
             finally{ai.disabled=signal.disabled=accept.disabled=false}
           }
           accept.onclick=async()=>{
-            if(!current()||busy)return
+            if(!current()||busy||item.inert||accept.disabled)return
             if(Date.parse(x.end)<=Date.now()){state.textContent=t('Срок истёк','Deadline passed');return}
             const note=[x.url,x.date,x.title,x.evidence,signal.selectedOptions?.[0]?.textContent||signal.value,reason,draft.value.slice(0,900)].join('\n')
             if(!space&&db.rows.some(r=>r.type==='Contacts'&&r.note.includes(x.url))){
@@ -126,6 +128,7 @@ const Prospects=(()=>{
                 await save()
                 if(!baseline?.rows.some(r=>r.id===row.id))throw Error()
               }
+              accept.disabled=true
               item.textContent=t('Контакт сохранён','Contact saved')+' · '+target+' · '+x.name
             }catch{state.textContent=t('Не сохранено. Проверьте дубли, доступ и соединение.','Not saved. Check duplicates, permissions and connection.')}
             finally{item.inert=false}

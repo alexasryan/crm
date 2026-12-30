@@ -12,45 +12,65 @@ assert.equal(lookup(feed.releases,'armenia').length,0)
 assert.equal(lookup([{...fixture,tender:{...fixture.tender,title:'Armenian citizenship assistance'}}],'armenia').length,1)
 assert.equal(lookup([fixture],'law',Date.now()+2*86400000).length,0)
 const review={action:'qualify',profile:'law',signal:'call',match:'title',language:'ru',note:'DO_NOT_FORWARD'}
+const rate={"success":true,"data":[{"model_name":"deepseek/deepseek-v4.1-flash-1214-free","icon":"DeepSeek.Color","tags":"Text","vendor_id":7,"quota_type":0,"model_ratio":0,"model_price":0,"owner_by":"","completion_ratio":1,"enable_groups":["default","vip","svip"],"supported_endpoint_types":["openai","openai-response"],"completion_ratio_configured":false}],"candidates_pricing":{},"tiered_pricing":{},"video_generation_pricing":{}}
+const spent=new Set()
 let calls=0
 async function request(body,id,key=true,fail=false){
   return handle(new Request('https://example.org',{method:'POST',headers:{origin:'https://alexasryan.github.io',authorization:'Bearer synthetic'},body:JSON.stringify(body)}),
     k=>k==='PRISM_AI_FREE_APPROVED'?'yes':key?'synthetic':'',async(url,init)=>{
       if(String(url).endsWith('/auth/v1/user'))return Response.json({id,email_confirmed_at:'today'})
+      if(String(url).endsWith('/rpc/reserve_prospect')){
+        if(id==='denied')return new Response(null,{status:403})
+        const ok=!spent.has(id)
+        spent.add(id)
+        return Response.json(ok)
+      }
+      if(String(url).endsWith('/api/pricing'))return Response.json(id==='paid'?{...rate,data:[{...rate.data[0],model_ratio:1}]}:rate)
       if(String(url).startsWith('https://www.find-tender.service.gov.uk/'))return Response.json(feed)
       calls++
       assert.equal(url,'https://api.tokenrouter.com/v1/chat/completions')
       assert.equal(JSON.parse(init.body).model,'deepseek/deepseek-v4.1-flash-1214-free')
       assert.ok(!init.body.includes('DO_NOT_FORWARD'))
       if(fail)return new Response(null,{status:429})
-      return Response.json({choices:[{message:{content:JSON.stringify({score:75,ready:true,reason:'test',draft:'hello'})}}]})
+      return Response.json({model:id==='wrong'?'auto':rate.data[0].model_name,choices:[{message:{content:JSON.stringify({score:75,ready:true,reason:'test',draft:'hello'})}}]})
     })
 }
 assert.equal((await request(review,null)).status,401)
 assert.equal((await request(review,'x',false)).status,503)
 assert.equal((await request({action:'send'},'x')).status,400)
 assert.equal((await request({...review,profile:'unknown'},'x')).status,400)
+assert.equal((await request(review,'paid')).status,503)
+assert.equal((await request(review,'denied')).status,403)
+assert.equal((await request({action:'search'},'denied')).status,403)
 assert.equal(calls,0)
 assert.equal((await request(review,'x',true,true)).status,502)
 assert.equal((await request(review,'x')).status,429)
 assert.equal((await (await request(review,'y')).json()).ready,true)
 assert.equal((await (await request({...review,signal:'declined'},'z')).json()).draft,'')
 assert.equal(calls,3)
+assert.equal((await request(review,'wrong')).status,502)
+export async function exercise({write,reopen,ui,team}){
 for(const lang of ['ru','en']){
+  const dest=lang==='en'?team:''
+  const target=dest?'Synthetic team':'Personal'
   const nodes={},buttons=[{},{},{},{}],signal={value:'none'},draft={},record={querySelectorAll:()=>buttons,
     querySelector:k=>k==='select'?signal:k==='textarea'?draft:{},lastElementChild:{}}
-  const fields={feed:{files:[]},source:{value:'api'},profile:{value:'law'},space:{add(){},value:'',selectedOptions:[{textContent:'Personal'}]}}
+  const fields={feed:{files:[]},source:{value:'api'},profile:{value:'law'},space:{add(){this.loaded=true},value:dest,selectedOptions:[{textContent:target}]}}
   const form={elements:fields,querySelector:()=>({})}
   const root={isConnected:true,querySelector:()=>form,children:[{},{},{append(){}}]}
   const el=k=>k==='#prospects'?root:nodes[k]??={classList:{toggle(){}},close(){},lastElementChild:{lastElementChild:{remove(){}}},querySelectorAll:()=>[]}
   let commits=0,consent=false
   const ctx=vm.createContext({crypto,lang,cloud:true,ready:true,busy:false,locale:()=>lang,NodeFilter:{SHOW_TEXT:4},
-    window:{},scrollTo(){},document:{querySelector:el,body:el('body'),createElement:()=>record,documentElement:{},
-      createTreeWalker:()=>({nextNode:()=>false})},confirm:()=>consent,boot(){},persist(){commits++;ctx.baseline=ctx.snapshot()},
-    supa:{rpc:async()=>({data:[]}),functions:{invoke:async(_,v)=>({data:await (await request(v.body,'u')).json()})}}})
+    Option:class{},window:{},scrollTo(){},document:{querySelector:el,body:el('body'),createElement:()=>record,documentElement:{},
+      createTreeWalker:()=>({nextNode:()=>false})},confirm:()=>consent,boot(){},async persist(){commits++;await write(ctx.snapshot().rows[0]);ctx.baseline=ctx.snapshot()},
+    supa:{rpc:async(_,{op,args})=>{
+      if(op==='add'){commits++;assert.equal(args.team,dest)}
+      return {data:await ui(op,args)}
+    },functions:{invoke:async(_,v)=>({data:await (await request(v.body,lang)).json()})}}})
   for(const file of ['icons.js','i18n.js','prospects.js','app.js'])vm.runInContext(read(file),ctx)
   vm.runInContext('db={dark:false,goal:10,rows:[]};this.snapshot=()=>db',ctx)
   ctx.go(13)
+  for(let i=0;i<100&&!fields.space.loaded;i++)await new Promise(resolve=>setTimeout(resolve,5))
   assert.ok(root.innerHTML.includes(lang==='ru'?'Найти клиентов':'Find prospects'))
   await form.onsubmit({preventDefault(){}})
   assert.ok(record.innerHTML.includes('000001-2026'))
@@ -59,9 +79,11 @@ for(const lang of ['ru','en']){
   await buttons[2].onclick()
   assert.equal(commits,0)
   consent=true
-  await buttons[2].onclick()
-  await buttons[2].onclick()
+  await Promise.all([buttons[2].onclick(),buttons[2].onclick()])
   assert.equal(commits,1)
-  assert.ok(ctx.snapshot().rows[0].note.includes('000001-2026'))
+  const saved=dest?await ui('list',{team,kind:'Contacts'}):await reopen()
+  assert.equal(saved.filter(r=>r.note.includes('000001-2026')&&r.note.includes('Hello Example')).length,1)
 }
 console.log('PASS prospects, RU/EN entry, consent, dedupe, provider denial, isolation of AI payload, no send')
+
+}

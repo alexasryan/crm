@@ -344,8 +344,31 @@ await assert.rejects(owner('add',notice))
 await ui(a,'add',{...notice,team:fresh})
 assert.ok((await ui(a,'list',{kind:'Contacts',team:fresh})).some(x=>x.note===notice.note))
 console.log('PASS isolated notice reload, duplicates, foreign team denied')
+const reserve=async(person,dest)=>{
+ await run("set role authenticated;set request.uid='"+person+"'")
+ try{return (await db.query("select reserve_prospect('qualify',$1) ok",[dest])).rows[0].ok}
+ finally{await run("set role anon")}
+}
+await assert.rejects(reserve(b,fresh))
+await assert.rejects(run("select reserve_prospect('search',null)"))
+assert.equal(await reserve(a,fresh),true)
+assert.equal(await reserve(a,null),false)
+assert.equal(await reserve(b,null),true)
+console.log('PASS authorized reservation, cooldown across destinations, deny anon and foreign team')
+const {exercise}=await import('./prospects.mjs')
+const personQuery=async(sql,params=[])=>{
+ await run("set role authenticated;set request.uid='"+a+"'")
+ try{return (await db.query(sql,params)).rows[0].v}
+ finally{await run('set role anon')}
+}
+await exercise({
+ team:(await ui(a,'create',{label:'Synthetic team'})).team,
+ ui:(op,args)=>ui(a,op,args),
+ write:row=>personQuery("select commit_changes((snapshot()->>'revision')::bigint,$1::jsonb,'{}',"+prefs+") v",[JSON.stringify([row])]),
+ reopen:async()=> (await personQuery('select snapshot() v')).rows
+})
 await db.close()
 
 await import('./startup.mjs')
 
-await import('./prospects.mjs')
+
