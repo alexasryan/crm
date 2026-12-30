@@ -373,8 +373,62 @@ await exercise({
  write:row=>personQuery("select commit_changes((snapshot()->>'revision')::bigint,$1::jsonb,'{}',"+prefs+") v",[JSON.stringify([row])]),
  reopen:async()=> (await personQuery('select snapshot() v')).rows
 })
+// Only in the disposable PGlite database. No outbound access.
+await run(`reset role; create schema net;create table net._http_response(id bigint,status_code int,headers jsonb,content text);
+create sequence net.seq;
+create function net.http_get(url text, headers jsonb,timeout_milliseconds int) returns bigint language sql as $$select nextval('net.seq')$$;
+select prism.watch_tick();`)
+const checkWatch=async(user,op=null)=>{
+ await run("set role authenticated;set request.uid='"+user+"'")
+ try{return (await db.query("select prospect_watch('armenia',$1,array['citizenship']) v",[op])).rows[0].v}
+ finally{await run('reset role')}
+}
+await assert.rejects(checkWatch(a,true))
+await run("update prism.watch_source set approved=true")
+await checkWatch(a,true)
+await run("set role authenticated")
+await assert.rejects(run("select prism.watch_tick()"))
+await run("reset role;select prism.watch_tick();select prism.watch_tick()")
+assert.equal(Number((await rows("select last_value from net.seq"))[0].last_value),1)
+const post=(id,quote)=>'<item><title><![CDATA[Armenian citizenship]]></title><link>https://www.fl.ru/projects/'+id+'/example.html</link><category>Юриспруденция</category><description><![CDATA['+quote+']]></description><pubDate>'+new Date(Date.now()-60000).toUTCString()+'</pubDate></item>'
+const xml='<rss>'+post(1234567,'Ready to hire a lawyer for Armenian citizenship')+post(1234568,'General question')+post(1234569,'Will pay after deposit')+'</rss>'
+for(const id of [1,2]){
+ await db.query("insert into net._http_response values($1,200,'{}',$2)",[id,xml])
+ await run("update prism.watch_source set due=null;select prism.watch_tick()")
+ assert.equal((await checkWatch(a)).queue.length,1)
+}
+assert.equal((await checkWatch(b)).queue.length,0)
+assert.equal((await checkWatch(a)).history[0].new,0)
+await checkWatch(a,false)
+await run("update prism.watch_source set due=null;select prism.watch_tick()")
+assert.equal((await checkWatch(a)).due,null)
+assert.equal((await checkWatch(a)).history[0].status,'timeout')
+console.log('PASS watch offline, private dispatch, cooldown, paid intent, dedupe, isolation, pause, errors')
+const {checkTelegram}=await import('./telegram.mjs')
+await checkTelegram(db,a,b)
 await db.close()
 
 await import('./startup.mjs')
 
 
+
+await import('./bot-menu.mjs')
+
+for (const lang of ['ru','en']) {
+ const el={isConnected:true},status={linked:false,intake:false,enabled:false,automatic:false}
+ const ui={lang,ready:true,cloud:true,$:()=>el,tr:x=>x,btn:x=>x,supa:{rpc:async()=>({data:status})}}
+ const code=fs.readFileSync('app.js','utf8')
+ vm.runInNewContext(code.slice(code.indexOf('async function telegramPanel')),ui)
+ await ui.telegramPanel()
+ assert.ok(el.innerHTML.includes('https://t.me/KonturTriadaBot'))
+ assert.ok(el.innerHTML.includes(lang==='ru'?'Приём выключен':'Intake off'))
+ assert.ok(el.innerHTML.includes('telegram-inbox'))
+ assert.ok(!el.innerHTML.includes('/start'))
+ Object.assign(status,{linked:true,intake:true,enabled:true})
+ await ui.telegramPanel()
+ assert.ok(el.innerHTML.includes(lang==='ru'?'Автоуведомления выключены':'Automatic alerts off'))
+ status.automatic=true
+ await ui.telegramPanel()
+ assert.ok(el.innerHTML.includes(lang==='ru'?'Автоуведомления разрешены':'Automatic alerts opted in'))
+}
+console.log('PASS RU/EN Telegram panel, linked, disabled intake, separate alert consent')

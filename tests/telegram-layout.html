@@ -1,0 +1,38 @@
+<!doctype html><meta charset="utf-8"><title>Telegram layout checks</title>
+<pre id="results">Running</pre>
+<script type="module">
+const out=document.getElementById('results')
+const source=await (await fetch('../index.html')).text()
+const doc=new DOMParser().parseFromString(source,'text/html')
+doc.querySelectorAll('script').forEach(x=>x.remove())
+doc.documentElement.removeAttribute('data-starting')
+doc.head.insertAdjacentHTML('afterbegin','<meta http-equiv="Content-Security-Policy" content="connect-src \'none\'"><base href="../">')
+for(const width of [375,393,1440])for(const lang of ['ru','en']){
+ const frame=document.createElement('iframe')
+ frame.width=width
+ frame.height=820
+ const loaded=new Promise(resolve=>frame.onload=resolve)
+ frame.srcdoc='<!doctype html>'+doc.documentElement.outerHTML
+ document.body.append(frame)
+ await loaded
+ const d=frame.contentDocument,w=frame.contentWindow
+ const script=src=>new Promise((resolve,reject)=>{
+   const s=d.createElement('script')
+   s.onload=resolve;s.onerror=reject;s.src=src;d.body.append(s)
+ })
+ const status={linked:false,enabled:false,intake:false,automatic:false}
+ Object.assign(w,{lang,account:'synthetic',cloud:true,ready:true,busy:false,integration:()=>'',locale:()=>lang,boot(){},persist(){},
+   supa:{rpc:async(name,args)=>({data:name!=='telegram_settings'?[]:args.action_name==='queue'?{entries:[{id:'12',published:new Date().toISOString(),media:'text',body:'sample'.repeat(55)}]}:status})}})
+ for(const src of ['icons.js','i18n.js','prospects.js','app.js'])await script(src)
+ w.go(10)
+ const fits=()=>[d.documentElement,...d.querySelectorAll('#telegram,#telegram button,#telegram .card')].every(n=>n.scrollWidth<=n.clientWidth+1)
+ await w.telegramPanel()
+ const before=fits()&&d.querySelector('#telegram a')?.href==='https://t.me/KonturTriadaBot'&&d.querySelector('#telegram [role=status]')?.textContent.includes(lang==='ru'?'выключены':'off')
+ Object.assign(status,{linked:true,enabled:true,intake:true})
+ await w.telegramPanel()
+ await w.telegramInbox()
+ await new Promise(resolve=>w.requestAnimationFrame(resolve))
+ const ok=before&&fits()&&d.querySelector('#telegram-inbox')?.textContent.includes('sample')
+ out.textContent+='\n'+lang+' '+width+' '+(ok?'PASS':'FAIL')
+}
+</script>
