@@ -1193,6 +1193,7 @@ async function telegramInbox(before=null){
     if(error||!data)throw Error()
     const entries=data.entries
     box.innerHTML=entries.map(x=>card('<strong>№ '+esc(x.id)+' · '+esc(new Date(x.published).toLocaleString(locale()))+'</strong>'+
+      (x.edited?'<p>'+ (x.review?t('На проверку · оригинал не получен','Review · original not received'):t('Изменено','Edited'))+' · '+esc(new Date(x.edited).toLocaleString(locale()))+'</p>':'')+
       '<p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(x.body)+'</p>'+
       (x.media==='text'?'':'<p>'+t('Вложение','Attachment')+' · '+esc(x.media)+'</p>')+
       (x.attachment?'<p style="overflow-wrap:anywhere">'+esc(x.attachment.label)+' · '+esc(x.attachment.bytes??'?')+' B</p>'+
