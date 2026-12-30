@@ -53,7 +53,21 @@ export async function checkTelegram(db,a,b){
  const total=()=>query("select count(*)::int v from prism.tg_outbox where category<>'test'")
  assert.equal((await intake(1,'Срочно оплачу юридическую помощь\n100 EUR\n'+new Date(Date.now()+86400000).toISOString().slice(0,16)+'Z')).status,204)
  assert.equal(await total(),0)
- await settings(a,'auto_on')
+ // The singleton route masks unscoped updates in PGlite, which lacks safeupdate.
+ const definition=await query("select pg_get_functiondef('prism.settings_v10(text,text)'::regprocedure) v")
+ for(const value of [true,false]){
+  assert.ok(definition.includes('update prism.bot_route set automatic='+value+' where person=owner_id;'))
+ }
+ for(const [action,expected] of [['auto_on',true],['auto_off',false],['auto_on',true]]){
+  const status=await settings(a,action)
+  assert.equal(status.automatic,expected)
+  assert.equal(status.enabled,true)
+  assert.equal(status.linked,true)
+  await assert.rejects(settings(b,expected?'auto_off':'auto_on'),{code:'42501'})
+  await assert.rejects(settings(b,'status'),{code:'42501'})
+  assert.equal((await settings(a,'status')).automatic,expected)
+ }
+ console.log('PASS scoped auto_on/off, owner status and denied foreign changes')
  await intake(2,'Вопрос о гражданстве Армении')
  await intake(3,paid,{forward_origin:{}})
  await intake(4,paid,{date:date-3*86400})
