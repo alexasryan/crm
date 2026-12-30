@@ -66,6 +66,56 @@ const Prospects=(()=>{
     if(error||!data)throw Error()
     return data
   }
+  const sources=[
+    ['FL.ru','RU · RSS','https://www.fl.ru/rss/?subcategory=120&category=13','Публичные разовые проекты · только отклик на площадке','Public projects · reply only on platform'],
+    ['Find a Tender','UK · EN · API','https://www.find-tender.service.gov.uk/Developer/Documentation','Тендеры · вручную','Tenders · manual'],
+    ['TED','EU · API','https://docs.ted.europa.eu/api/latest/search.html','Тендеры · вручную','Tenders · manual'],
+    ['Reddit · LinkedIn','—','','Нет разрешения на коммерческий сбор','No commercial collection approval'],
+    ['Pravoved · HH · Upwork · Kwork','—','','Нет подключённого источника заказов','No project feed connected']
+  ]
+  function watch(panel){
+    const groups={
+      law:'иск, договор, претензия, арбитраж, юридическая помощь, нужен юрист, юрист, lawyer, legal advice, փաստաբան, իրավաբանական օգնություն',
+      armenia:'гражданство Армении, гражданства Армении, Armenian citizenship, citizenship by descent, Armenian repatriation, citizenship of Armenia, Հայաստանի քաղաքացիություն, ՀՀ քաղաքացիություն, հայրենադարձություն'
+    }
+    panel.innerHTML='<summary>'+t('Мониторинг · каждые 5 минут','Monitoring · every 5 minutes')+'</summary><div class="stack"><p>'+
+      t('Личная очередь · только FL.ru. Форумы не подключены. Оценка ИИ выключена.','Personal queue · FL.ru only. No forums connected. AI off.')+'</p>'+
+      sources.map(([name,region,url,ru,en])=>'<small>'+(url?'<a rel="noopener" target="_blank" href="'+url+'">'+name+'</a>':name)+' · '+region+' · '+t(ru,en)+'</small>').join('')+
+      '<select aria-label="'+t('Группа','Group')+'"><option value="law">'+t('Юридическая подработка','Legal projects')+'</option><option value="armenia">'+t('Гражданство Армении','Armenian citizenship')+'</option></select>'+
+      '<label>'+t('До 30 выражений через запятую · RU/EN/HY','Up to 30 comma-separated phrases · RU/EN/HY')+'<textarea rows="4"></textarea></label>'+
+      '<button disabled type="button"></button><button type="button">'+t('Обновить','Refresh')+'</button><div role="status"></div><div class="stack"></div></div>'
+    const category=panel.querySelector('select'),terms=panel.querySelector('textarea'),[toggle,refresh]=panel.querySelectorAll('button')
+    const info=panel.querySelector('[role=status]'),queue=panel.lastElementChild.lastElementChild
+    let enabled=false
+    async function sync(change){
+      if(refresh.disabled)return
+      toggle.disabled=refresh.disabled=terms.disabled=category.disabled=true
+      queue.innerHTML=''
+      info.textContent=tr('Loading…')
+      const key=category.value
+      terms.value=terms.value||groups[key]
+      try{
+        const {data,error}=await supa.rpc('prospect_watch',{category_name:key,turn_on:change?!enabled:null,
+          keywords:change?terms.value.split(',').map(w=>w.trim()).filter(Boolean):null})
+        if(error||!data?.queue)throw Error()
+        enabled=data.enabled
+        terms.value=(data.words||groups[key].split(', ')).join(', ')
+        toggle.textContent=enabled?t('Пауза','Pause'):t('Запустить','Start')
+        toggle.disabled=!data.approved&&!enabled
+        const date=s=>new Date(s).toLocaleString(locale())
+        info.textContent=(!data.approved?t('Планировщик отключён','Scheduler disabled'):enabled?t('Включено','Enabled'):t('На паузе','Paused'))+
+          (enabled&&data.approved&&data.due?' · '+t('Следующий запуск ','Next run ')+date(data.due):'')+
+          ' · '+t('На проверку ','Review ')+data.queue.length
+        queue.innerHTML=data.queue.map(x=>card('<a target="_blank" rel="noopener noreferrer" href="'+esc(x.url)+'">'+esc(x.title)+'</a><p>'+esc(date(x.published))+' · '+esc(x.excerpt)+'</p><small>'+t('Сверьте срок и оплату на FL.ru перед импортом.','Verify deadline and budget on FL.ru before import.')+'</small>')).join('')+
+          '<details><summary>'+t('Журнал','History')+'</summary>'+data.history.map(x=>'<p>'+esc(date(x.at))+' · '+esc(x.status)+' · +'+Number(x.new)+'</p>').join('')+'</details>'
+      }catch{info.textContent=t('Мониторинг недоступен. Проверьте подключение и фильтры.','Monitoring unavailable. Check connection and filters.')}
+      finally{refresh.disabled=terms.disabled=category.disabled=false}
+    }
+    category.onchange=()=>{terms.value='';sync(false)}
+    refresh.onclick=()=>sync(false)
+    toggle.onclick=()=>sync(true)
+    panel.ontoggle=()=>{if(panel.open)sync(false)}
+  }
   async function mount(root){
     const live=()=>root.isConnected && page===13 && ready && cloud
     root.innerHTML=card(`<form class="stack">
@@ -83,6 +133,12 @@ const Prospects=(()=>{
       <small>WhatsApp · Email · Telegram · Instagram · LinkedIn — ${t('не подключены. Только черновики.','disconnected. Drafts only.')}</small>
     </form>`)+ '<div role="status"></div><div class="stack"></div>'
     const form=root.querySelector('form'), f=form.elements, status=root.children[1], list=root.children[2]
+    if(root.append){
+      const panel=document.createElement('details')
+      panel.className='card'
+      root.append(panel)
+      watch(panel)
+    }
     let generation=0,hotOnly=false
     if(f.hot)f.hot.onclick=()=>{
       f.profile.value='armenia'
