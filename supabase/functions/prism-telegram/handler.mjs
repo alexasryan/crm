@@ -1,20 +1,4 @@
-// Fixed public legal-project RSS. Project status and fees require on-platform verification.
-const flFeed='https://www.fl.ru/rss/?subcategory=120&category=13'
-function parseJobs(xml,now=Date.now()){
-  if(xml.length>1000000||!xml.includes('<rss')||!xml.includes('</rss>')||/<!DOCTYPE/i.test(xml))throw Error()
-  const jobs=[]
-  for(const chunk of xml.split('<item>').slice(1,101)){
-    const get=key=>chunk.split('<'+key+'>')[1]?.split('</'+key+'>')[0]?.replace(/^<!\[CDATA\[|\]\]>$/g,'').trim()||''
-    const url=get('link'),title=get('title'),date=get('pubDate'),evidence=get('description')
-    if(!/^https:\/\/www\.fl\.ru\/projects\/\d{5,10}\/[a-z0-9_-]+\.html$/.test(url)||
-      !get('category').includes('Юриспруденция')||!(Date.parse(date)<=now&&now-Date.parse(date)<7*86400000)||
-      !title||!evidence||/https?:|@|\d[\d ()-]{8}|ваканси|депозит|подписк|бесплат|зарплат|штат|предлагаю|платный доступ/i.test(title+evidence))continue
-    const intent=/ищу|нужен|нужна|требуется|оплачу|готов[аы]? (нанять|оплатить)|looking for|will pay|փնտրում եմ/i.test(evidence)
-    if(!intent)continue
-    jobs.push({url,title:title.slice(0,120),date:new Date(date).toISOString(),evidence:evidence.slice(0,400)})
-  }
-  return jobs
-}
+import {projects} from '../_shared/projects.mjs'
 const keys={inline_keyboard:[['Юридические заказы','law'],['Гражданство Армении','armenia'],['Статус поиска','status']].map(([text,callback_data])=>[{text,callback_data}])}
 async function buttons(update,authorize,request,token){
  const c=update.callback_query,m=c?c.message:update.message,user=c?c.from:m?.from,chat=m?.chat?.id
@@ -26,25 +10,27 @@ async function buttons(update,authorize,request,token){
  if(!state)return done(204)
  const post=(method,obj)=>request('https://api.telegram.org/bot'+token+'/'+method,{method:'POST',redirect:'error',signal:AbortSignal.timeout(4000),headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)})
  if(c)await post('answerCallbackQuery',{callback_query_id:c.id}).catch(()=>{})
- const labels={menu:'Выберите направление поиска на FL.ru.',limited:'Лимит поиска. Интервал 60 секунд, до 10 запросов в день на человека и 50 на проект.',error:'Лента недоступна. Поиск не выполнен.',403:'FL.ru отказал в доступе (403). Поиск не выполнен.',empty:'Кандидатов в ленте нет (0).',ok:'Есть кандидаты для ручной проверки. Оплата и доступность не подтверждены.'}
+ const labels={menu:'Выберите направление поиска на FL.ru и Jobicy (разовые контракты).',limited:'Лимит поиска. Интервал 60 секунд, до 10 запросов в день на человека и 50 на проект.',error:'Лента недоступна. Поиск не выполнен.',403:'FL.ru отказал в доступе (403). Поиск не выполнен.',empty:'Кандидатов в ленте нет (0).',ok:'Есть кандидаты для ручной проверки. Оплата и доступность не подтверждены.'}
  let result=state.state,links=''
- if(result==='status')labels.status='Последний ручной поиск FL.ru: '+(labels[state.previous]||'нет результата')
+ if(result==='status')labels.status='Последний ручной поиск: '+(labels[state.previous]||'нет результата')
  if(['law','armenia'].includes(result)){
   try{
-   const r=await request(flFeed,{redirect:'error',signal:AbortSignal.timeout(6500)})
-   if(!r.ok)result=r.status===403?'403':'error'
+   const {jobs,errors}=await projects('all',request)
+   for(const name of ['fl','jobicy'])links+='\n'+(name==='fl'?'FL.ru':'Jobicy')+' · '+(errors[name]||'проверено')
+   if(Object.keys(errors).length===2)result='error'
    else{
-    const xml=await r.text()
-    if(!xml.includes('</channel>'))throw Error()
     const found=new Map()
-    for(const j of parseJobs(xml)){
+    for(const j of jobs){
       const am=/гражданств[аоуе] армении|armenian citizenship|citizenship of armenia|հայաստանի քաղաքացիություն/i.test(j.title+' '+j.evidence)
       if(am!==(result==='armenia')||j.url.length>320||/\d{8}/.test(j.url.split('/').pop())||/licensed attorney|bar admission|лицензи|статус адвоката/i.test(j.title+' '+j.evidence))continue
-      found.set(j.url,j.date.slice(0,10))
-      if(found.size>=5)break
+      found.set(j.url,(j.source==="fl"?"FL.ru":"Jobicy")+" · "+j.date.slice(0,10))
+  
     }
     result=found.size?'ok':'empty'
-    for(const [url,date] of found)links+='\n'+date+' · '+url
+    const entries=[...found]
+    const first=entries.find(x=>x[0].startsWith('https://jobicy.com/'))
+    if(first)entries.unshift(...entries.splice(entries.indexOf(first),1))
+    for(const [url,date] of entries.slice(0,5))links+='\n'+date+' · '+url
    }
   }catch{result='error'}
  }

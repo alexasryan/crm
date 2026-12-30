@@ -12,10 +12,11 @@ async function request(url,opt){
   seen.add(p.id)
   return Response.json({state:p.event===9?'limited':p.cmd})
  }
+ if(url==='https://jobicy.com/api/jobs')return Response.json({jobs:[{jobTitle:'Contract review',jobTypeSlugs:['contract'],url:'https://jobicy.com/jobs/987-demo',pubDate:new Date().toISOString(),jobDescription:'One-off project budget: USD 400'}]},{status})
  if(url.startsWith('https://www.fl.ru/')){
    assert.equal(opt.headers,undefined)
    calls++
-   const item='<item><title><![CDATA[Example]]></title><category>Юриспруденция</category><description><![CDATA[Ищу юриста]]></description><link>https://www.fl.ru/projects/123456/test.html</link><pubDate>'+new Date().toUTCString()+'</pubDate></item>'
+   const item='<item><title><![CDATA[Example]]></title><category>Юриспруденция</category><description><![CDATA[Ищу юриста, оплачу]]></description><link>https://www.fl.ru/projects/123456/test.html</link><pubDate>'+new Date().toUTCString()+'</pubDate></item>'
    return new Response('<rss><channel>'+item+item+'</channel></rss>',{status})
  }
  if(url.endsWith('sendMessage')){
@@ -38,6 +39,7 @@ assert.equal(calls,0)
 await click(4,'law')
 await click(4,'law')
 assert.equal(messages.length,1)
+assert.ok(messages[0].includes('https://jobicy.com/jobs/987-demo'))
 assert.equal(messages[0].split('123456').length,2)
 await click(5,'armenia')
 assert.match(messages.at(-1),/нет/)
@@ -52,3 +54,22 @@ await click(9,'law')
 assert.equal(calls,4)
 assert.match(messages.at(-1),/Лимит/)
 console.log('PASS callback isolation, replay, dedupe, 403, errors, limits and status')
+
+const {projects,contracts}=await import('../supabase/functions/_shared/projects.mjs')
+const offer={jobTitle:'Legal research',jobTypeSlugs:['contract'],url:'https://jobicy.com/jobs/123-review',pubDate:new Date().toISOString(),jobDescription:'One-off project budget: USD 400'}
+for(const jobTitle of ['Legal research','Contract review','Russian compliance','Armenian citizenship','гражданство Армении','Հայաստանի քաղաքացիություն'])
+ assert.equal(contracts({jobs:[{...offer,jobTitle}]}).length,1)
+for(const patch of [{salaryPeriod:'yearly'},{jobTitle:'Licensed legal research'},{jobDescription:'Ongoing'},{jobTypeSlugs:['full-time']},{pubDate:'2020-01-01'},{url:'https://jobicy.com.example/jobs/x'}])
+ assert.equal(contracts({jobs:[{...offer,...patch}]}).length,0)
+const partial=await projects('all',async(u,o)=>{
+ assert.equal(o.headers,undefined)
+ return u.includes('jobicy')?Response.json({jobs:[offer,offer]}):new Response(null,{status:403})
+})
+assert.equal(partial.jobs.length,1)
+assert.equal(partial.errors.fl,403)
+console.log('PASS public contracts, paid intent, eligibility exclusions, isolated failure and dedupe')
+
+let retries=0
+const throttled=async()=>{retries++;return new Response(null,{status:429,headers:{'retry-after':'120'}})}
+for(let i=0;i<2;i++)assert.equal((await projects('jobicy',throttled)).errors.jobicy,429)
+assert.equal(retries,1)

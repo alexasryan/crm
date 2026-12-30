@@ -114,9 +114,14 @@ for(const lang of ['ru','en']){
   form.requestSubmit=()=>{pending=submit()}
   fields.hot.onclick()
   await pending
-  assert.equal(fields.source.value,'fl')
+  assert.equal(fields.source.value,'all')
   assert.equal(picked,1)
-  assert.equal(requests,1)
+  assert.equal(sent.source,'jobicy')
+  fields.source.value='jobicy'
+  await submit()
+  fields.source.value='all'
+  await submit()
+  assert.equal(requests,2)
   clock+=61000
   for(const status of [401,403,429,502]){
     ctx.supa.functions.invoke=async()=>({error:{context:{status}}})

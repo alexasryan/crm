@@ -1,20 +1,4 @@
-// Fixed public legal-project RSS. Project status and fees require on-platform verification.
-const flFeed='https://www.fl.ru/rss/?subcategory=120&category=13'
-function parseJobs(xml,now=Date.now()){
-  if(xml.length>1000000||!xml.includes('<rss')||!xml.includes('</rss>')||/<!DOCTYPE/i.test(xml))throw Error()
-  const jobs=[]
-  for(const chunk of xml.split('<item>').slice(1,101)){
-    const get=key=>chunk.split('<'+key+'>')[1]?.split('</'+key+'>')[0]?.replace(/^<!\[CDATA\[|\]\]>$/g,'').trim()||''
-    const url=get('link'),title=get('title'),date=get('pubDate'),evidence=get('description')
-    if(!/^https:\/\/www\.fl\.ru\/projects\/\d{5,10}\/[a-z0-9_-]+\.html$/.test(url)||
-      !get('category').includes('Юриспруденция')||!(Date.parse(date)<=now&&now-Date.parse(date)<7*86400000)||
-      !title||!evidence||/https?:|@|\d[\d ()-]{8}|ваканси|депозит|подписк|бесплат|зарплат|штат|предлагаю|платный доступ/i.test(title+evidence))continue
-    const intent=/ищу|нужен|нужна|требуется|оплачу|готов[аы]? (нанять|оплатить)|looking for|will pay|փնտրում եմ/i.test(evidence)
-    if(!intent)continue
-    jobs.push({url,title:title.slice(0,120),date:new Date(date).toISOString(),evidence:evidence.slice(0,400)})
-  }
-  return jobs
-}
+import {projects} from '../_shared/projects.mjs'
 async function searchTed(request){
   const day=offset=>new Date(Date.now()+offset*86400000).toISOString().slice(0,10).replaceAll('-','')
   const query='classification-cpv = 79100000 AND notice-type = cn-standard AND deadline-receipt-tender-date-lot >= '+day(1)+' AND publication-date >= '+day(-29)
@@ -103,11 +87,7 @@ export async function handle(req,env,request=fetch){
     if(action!=='search')return reply({},400)
     const blocked=await reserve()
     if(blocked)return blocked
-    if(source==='fl'){
-      const r=await request(flFeed,{redirect:'error',signal:AbortSignal.timeout(8000)})
-      if(!r.ok)throw Error()
-      return reply({jobs:parseJobs(await r.text())})
-    }
+    if(['all','fl','jobicy'].includes(source))return reply(await projects(source,request))
     if(!['api','ted','both'].includes(source)||profile==='armenia')return reply({},400)
     async function uk(){
     const url=new URL('https://www.find-tender.service.gov.uk/api/1.0/ocdsReleasePackages')
