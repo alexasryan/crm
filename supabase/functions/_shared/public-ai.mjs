@@ -34,7 +34,7 @@ export async function scorePublic(jobs,profile,identity,env,request){
   const now=Date.now(),batch=[],seen=new Set()
   for(const job of jobs){
    const info=signals(job,now)
-   if(!info||seen.has(job.url)||(profile==='law'?info.category==='citizenship':info.category!==(profile==='armenia'?'citizenship':profile==='contracts'?'contract':profile)))continue
+   if(!info||seen.has(job.url)||profile!=='all'&&(profile==='law'?info.category==='citizenship':info.category!==(profile==='armenia'?'citizenship':profile==='contracts'?'contract':profile)))continue
    seen.add(job.url);batch.push({job,info})
    if(batch.length===8)break
   }

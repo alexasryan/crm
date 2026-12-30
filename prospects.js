@@ -97,10 +97,17 @@ const Prospects=(()=>{
       <label>${t('Куда добавить контакт','Add contact to')}<select name="space"><option value="">${tr('Personal')}</option></select></label>
       <small role="status"></small>
       <button class="primary">${t('Найти клиентов','Find prospects')}</button>
-      <small>${t('ИИ оценивает до 8 заявок при новом поиске владельца. Автомониторинг выключен.','AI reviews up to 8 matches per fresh owner search. Monitoring is off.')}</small>
+      <small>${t('ИИ оценивает до 8 заявок при новом поиске владельца. FL.ru, Freelancehunt и Freelancer.com — только вручную.','AI reviews up to 8 matches per fresh owner search. FL.ru, Freelancehunt and Freelancer.com are manual only.')}</small>
+      <small data-cycle>Jobicy · ${t('статус расписания неизвестен','schedule status unknown')}</small>
       <small>WhatsApp · Email · Telegram · Instagram · LinkedIn — ${t('не подключены. Только черновики.','disconnected. Drafts only.')}</small>
     </form>`)+ '<div role="status"></div><div class="stack"></div>'
     const form=root.querySelector('form'), f=form.elements, status=root.children[1], list=root.children[2]
+    const cycle=form.querySelector('[data-cycle]')
+    if(cycle?.nodeType===1)supa.rpc('jobicy_status').then(({data,error})=>{
+      if(!live()||error)return
+      const last=data?.last?new Date(data.last).toLocaleString(locale()):'—'
+      cycle.textContent='Jobicy · '+(data?.enabled?t('разрешён цикл 5 мин, запрос не чаще раза в час. Последний результат ','5 min cycle permitted, at most one fetch per hour. Last result ')+last+' · '+data.result:t('фоновый поиск выключен','background search off'))
+    }).catch(()=>{})
     let generation=0,hotOnly=false,running=false
     const cached=new Map(),submitButton=form.querySelector('button.primary')
     const hint=()=>t('Выберите JSON до 5 МБ, затем запустите поиск.','Choose a JSON file up to 5 MB, then run the search.')

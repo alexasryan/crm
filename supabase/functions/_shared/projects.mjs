@@ -75,7 +75,7 @@ export function contracts(data,now=Date.now()){
   const deadline=s.match(/deadline\s*:?\s*(\d{4}-\d\d-\d\d)\b/i)?.[1]
   if(/deadline/i.test(s)&&!(deadline&&Date.parse(deadline)>now))continue
   const geo=['USA','United States','Europe','UK','Anywhere','Canada','Germany','France','Worldwide'].includes(j.jobGeo)?' · '+j.jobGeo:''
-  rows.push({id:j.id,expires:j.expiryDate||null,url:j.url,title,date:new Date(time).toISOString(),evidence:'Jobicy'+geo+' · '+money[1].toUpperCase()+' '+money[2]+(deadline?' · '+deadline:'')})
+  rows.push({id:j.id,deadline:deadline||null,explicitPay:/will pay|ready to hire|оплачу|готов оплатить|պատրաստ եմ վճարել/i.test(s)&&!/not ready|will not|never pay|не готов|не оплачу/i.test(s),expires:j.expiryDate||null,url:j.url,title,date:new Date(time).toISOString(),evidence:'Jobicy'+geo+' · '+money[1].toUpperCase()+' '+money[2]+(deadline?' · '+deadline:'')})
  }
  return rows
 }
@@ -148,5 +148,5 @@ export async function projects(source,request,subset){
    return {name,checked,listings,jobs:rows.filter(j=>eligible.has(j.url.replace(/\/$/,''))).filter(j=>!restricted.test(j.title+' '+j.evidence)).map(j=>({...j,source:name}))}
   }catch(code){return {name,error:[403,429].includes(code)?code:502}}
  }))
- return {listings:[...new Map(parts.flatMap(p=>p.listings||[]).map(x=>[x.url,x])).values()],checked:Object.fromEntries(parts.filter(p=>!p.error).map(p=>[p.name,p.checked])),jobs:[...new Map(parts.flatMap(p=>p.jobs||[]).map(j=>[j.url,j])).values()],errors:Object.fromEntries(parts.filter(p=>p.error).map(p=>[p.name,p.error]))}
+ return {retryAt:blockedUntil.get("jobicy")||null,listings:[...new Map(parts.flatMap(p=>p.listings||[]).map(x=>[x.url,x])).values()],checked:Object.fromEntries(parts.filter(p=>!p.error).map(p=>[p.name,p.checked])),jobs:[...new Map(parts.flatMap(p=>p.jobs||[]).map(j=>[j.url,j])).values()],errors:Object.fromEntries(parts.filter(p=>p.error).map(p=>[p.name,p.error]))}
 }

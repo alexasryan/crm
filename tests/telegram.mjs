@@ -78,6 +78,48 @@ export async function checkTelegram(db,a,b){
   await assert.rejects(settings(b,'status'),{code:'42501'})
   assert.equal((await settings(a,'status')).automatic,expected)
  }
+ const {cycle}=await import('../supabase/functions/prism-jobicy/handler.mjs')
+ const cronEnv=k=>({PRISM_AI_OWNER_ID:a,PRISM_JOBICY_ENABLED:'yes',PRISM_TELEGRAM_DISPATCH_SECRET:dispatch,PRISM_TELEGRAM_BOT_TOKEN:secret,SUPABASE_URL:'https://example.invalid',SUPABASE_SERVICE_ROLE_KEY:'fake'})[k]
+ let fetched=0,alerts=0,batch=[123]
+ const tick=async(stamp=Math.floor(Date.now()/1000),good=true)=>{
+  const msg='prism-jobicy-v1:'+stamp+':'+crypto.randomUUID()
+  const mac=createHmac('sha256',good?dispatch:'wrong').update(msg).digest('hex')
+  return cycle(new Request('https://example.invalid',{method:'POST',body:msg+':'+mac}),cronEnv,async(url,opt)=>{
+   if(url.endsWith('/jobicy_step')){
+    const {person_id,op,nonce,ids=[],hot=[],wait_until=null}=JSON.parse(opt.body)
+    const result=await as('service_role',a,()=>query("select public.jobicy_step($1,$2,$3,$4,$5,$6) v",[person_id,op,nonce,ids,hot,wait_until]))
+    return Response.json(result)
+   }
+   if(url.startsWith('https://jobicy.com/api/jobs/status'))return Response.json({jobs:batch.map(id=>({id,status:'active'}))})
+   if(url.startsWith('https://jobicy.com/api/jobs?')){
+    fetched++
+    return Response.json({jobs:batch.map(id=>({id,url:'https://jobicy.com/jobs/'+id+'-example',jobTypeSlugs:['contract'],pubDate:new Date().toISOString(),jobTitle:'Armenian citizenship',jobDescription:'Will pay for one-off project budget: USD 400 deadline: '+new Date(Date.now()+172800000).toISOString().slice(0,10)}))})
+   }
+   if(url.endsWith('sendMessage')){
+    if(JSON.parse(opt.body).chat_id!=='1234')throw Error()
+    alerts++
+    return Response.json({ok:true})
+   }
+   throw Error()
+  })
+ }
+ assert.equal((await tick(10)).status,403)
+ assert.equal((await tick(undefined,false)).status,403)
+ await db.query("insert into prism.jobicy_cycle(person,enabled) values($1,true)",[a])
+ assert.equal(await as('authenticated',b,()=>query('select public.jobicy_status() v')),null)
+ assert.equal((await as('authenticated',a,()=>query('select public.jobicy_status() v'))).enabled,true)
+ await assert.rejects(as('authenticated',a,()=>query("select public.jobicy_step($1,'claim',gen_random_uuid()) v",[a])))
+ assert.equal((await tick()).status,204)
+ assert.equal(fetched,1);assert.equal(alerts,0)
+ await tick();assert.equal(fetched,1)
+ batch.push(124)
+ const due=()=>db.query("update prism.jobicy_cycle set due=now() where person=$1",[a])
+ await due();assert.equal((await tick()).status,204);assert.equal(alerts,1)
+ await due();await tick();assert.equal(alerts,1)
+ await settings(a,'auto_off')
+ await due();await tick();assert.equal(fetched,3)
+ await settings(a,'auto_on')
+ console.log('PASS signed Jobicy tick, cold seed, hourly lock, one owner alert, replay and opt-out')
  console.log('PASS scoped auto_on/off, owner status and denied foreign changes')
  await intake(2,'Вопрос о гражданстве Армении')
  await intake(3,paid,{forward_origin:{}})
