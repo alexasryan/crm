@@ -1,3 +1,13 @@
+// No free-text inference. Only a direct, complete paid request with a future UTC deadline.
+function qualify(body){
+  const match=/^(Оплачу помощь с гражданством Армении|Срочно оплачу юридическую помощь|I will pay for Armenian citizenship assistance|Urgent: I will pay for legal help)\n([1-9][0-9]{0,7}) (RUB|AMD|USD|EUR)\n(\d{4}-\d\d-\d\dT\d\d:\d\dZ)$/.exec(body.trim())
+  if(!match||!Number.isFinite(Date.parse(match[4]))||new Date(match[4]).toISOString().slice(0,16)!==match[4].slice(0,16))return {}
+  return {category:/Армении|Armenian/.test(match[1])?'armenia':'law',deadline:match[4]}
+}
+async function senderKey(token,id){
+  const k=await crypto.subtle.importKey('raw',bytes(token),{name:'HMAC',hash:'SHA-256'},false,['sign'])
+  return hex(await crypto.subtle.sign('HMAC',k,bytes('prism-intake-v1:'+id)))
+}
 const bytes=s=>new TextEncoder().encode(s)
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('')
 const done=status=>new Response(null,{status,headers:{'cache-control':'no-store'}})
@@ -41,9 +51,20 @@ export async function telegram(req,env,request=fetch){
     if(!dispatch){
       const m=update?.message,id=m?.chat?.id
       if(!Number.isSafeInteger(update?.update_id)||!Number.isSafeInteger(id)||id<=0||m.chat.type!=='private'||
-        m.from?.id!==id||m.from.is_bot!==false||m.forward_origin||m.sender_chat||typeof m.text!=='string')return done(204)
+        m.from?.id!==id||m.from.is_bot!==false||m.sender_chat)return done(204)
       const code=/^\/start ([a-f0-9]{32})$/.exec(m.text)?.[1]
-      if(!code)return done(204)
+      if(!code){
+        const body=String(m.text??m.caption??'')
+        if(/^\/start(?:@\w+)?(?:\s|$)/i.test(body)||/^\/(?:help|settings)$/.test(body))return done(204)
+        if(!Number.isSafeInteger(m.message_id)||!Number.isSafeInteger(m.date)||body.length>4096)return done(400)
+        const media=['photo','document','voice','video','audio','contact','location','video_note','sticker'].find(k=>m[k])||(m.text?'text':'unsupported')
+        const handle=/^[a-zA-Z][a-zA-Z0-9_]{4,31}$/.test(m.from.username||'')?m.from.username:null
+        const status=await rpc('receive',{update:update.update_id,message:m.message_id,published:m.date,
+          chat:String(id),sender:await senderKey(token,id),handle,media,body,
+          ...(!m.forward_origin&&!m.forward_date&&!m.via_bot&&!m.is_automatic_forward&&!m.reply_to_message&&media==='text'&&handle?qualify(body):{})})
+        return done(status==='limited'?429:['stored','duplicate','ignored'].includes(status)?204:503)
+      }
+      if(m.forward_origin||m.forward_date||m.via_bot)return done(204)
       payload={chat:String(id),digest:hex(await crypto.subtle.digest('SHA-256',bytes(code)))}
     }
     for(let i=0;i<(dispatch?4:1);i++){
@@ -51,10 +72,10 @@ export async function telegram(req,env,request=fetch){
       if(!item)break
       if(!/^[1-9]\d{0,15}$/.test(item.chat)||!item.claim)throw Error()
       const test=item.category==='test'
-      if(!test&&(!['law','armenia'].includes(item.category)||!/^https:\/\/www\.fl\.ru\/projects\/\d{5,10}\/[a-z0-9_-]+\.html$/.test(item.url)||
+      if(!test&&(!['law','armenia'].includes(item.category)||!/^inbox:\d+$/.test(item.url)||!(Date.parse(item.deadline)>Date.now())||
         !(Date.parse(item.published)>=Date.now()-172800000&&Date.parse(item.published)<=Date.now())))throw Error()
       const text=(test?'Prism CRM · Уведомления подключены.':(item.category==='armenia'?'Гражданство Армении':'Срочный юридический заказ')+
-        ' · FL.ru · '+new Date(item.published).toISOString().slice(0,10)+'\n'+item.url)+'\nhttps://alexasryan.github.io/crm/'
+         ' · Telegram · '+new Date(item.published).toISOString().slice(0,10)+'\nСрок UTC: '+new Date(item.deadline).toISOString().slice(0,16)+'\nЗаявка №'+item.url.slice(6))+'\nhttps://alexasryan.github.io/crm/#telegram'
       // Ambiguous network outcomes are not replayed. Retry only explicit throttling.
       let outcome='failed'
       try{

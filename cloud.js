@@ -135,7 +135,9 @@ function gate(state = "loading") {
 function reveal() {
   if (leaving) return;
   ready = true;
-  go(0);
+  const inbox=cloud && location.hash==='#telegram'
+  go(inbox?10:0);
+  if(inbox) telegramPanel().then(()=>telegramInbox())
   document.documentElement.removeAttribute("data-starting");
 }
 function openDemo() {

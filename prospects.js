@@ -106,17 +106,8 @@ const Prospects=(()=>{
         info.textContent=(!data.approved?t('Планировщик отключён','Scheduler disabled'):enabled?t('Включено','Enabled'):t('На паузе','Paused'))+
           (enabled&&data.approved&&data.due?' · '+t('Следующий запуск ','Next run ')+date(data.due):'')+
           ' · '+t('На проверку ','Review ')+data.queue.length
-        queue.innerHTML=data.queue.map((x,index)=>card('<a target="_blank" rel="noopener noreferrer" href="'+esc(x.url)+'">'+esc(x.title)+'</a><p>'+esc(date(x.published))+' · '+esc(x.excerpt)+'</p><small>'+t('Сверьте срок и оплату на FL.ru перед импортом.','Verify deadline and budget on FL.ru before import.')+'</small>'+(Date.parse(x.published)>=Date.now()-172800000&&(key==='armenia'||/срочн|сегодня|urgent|today|շտապ/i.test(x.title+' '+x.excerpt))?'<button type="button" data-notify="'+index+'">'+t('Подтвердить для личного Telegram','Confirm for private Telegram')+'</button>':''))).join('')+
+        queue.innerHTML=data.queue.map((x,index)=>card('<a target="_blank" rel="noopener noreferrer" href="'+esc(x.url)+'">'+esc(x.title)+'</a><p>'+esc(date(x.published))+' · '+esc(x.excerpt)+'</p><small>'+t('Сверьте срок и оплату на FL.ru перед импортом.','Verify deadline and budget on FL.ru before import.')+'</small>')).join('')+
           '<details><summary>'+t('Журнал','History')+'</summary>'+data.history.map(x=>'<p>'+esc(date(x.at))+' · '+esc(x.status)+' · +'+Number(x.new)+'</p>').join('')+'</details>'
-        for(const b of queue.querySelectorAll('[data-notify]'))b.onclick=async()=>{
-          if(!confirm(t('Подтверждаете после проверки оригинала, что заказ активен, оплачивается и подходит? В очередь попадёт уведомление только для вас.','Verified an active, paid and relevant request in the original? Queue a notification only for yourself?')))return
-          b.disabled=true
-          try{
-            const {error}=await supa.rpc('telegram_settings',{action_name:'confirm',original:data.queue[Number(b.dataset.notify)].url})
-            if(error)throw Error()
-            b.textContent=t('В очереди','Queued')
-          }catch{b.textContent=t('Не добавлено. Проверьте привязку и дубли.','Not queued. Check link and duplicates.')}
-        }
       }catch{info.textContent=t('Мониторинг недоступен. Проверьте подключение и фильтры.','Monitoring unavailable. Check connection and filters.')}
       finally{refresh.disabled=terms.disabled=category.disabled=false}
     }

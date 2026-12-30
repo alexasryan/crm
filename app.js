@@ -1167,14 +1167,43 @@ async function telegramPanel(action='status'){
     if(error||!data)throw Error()
     if(!el.isConnected)return
     el.innerHTML='<h2>'+t('Уведомления','Notifications')+' · Telegram</h2><p>'+
-      t('Только ваш личный чат. Подтверждайте срочные заказы в очереди мониторинга.','Private chat only. Confirm urgent jobs in the monitoring queue.')+'</p>'+
+      t('Личная очередь бота. Автоуведомления только для прямых оплачиваемых запросов с бюджетом, сроком и адресом ответа.','Private bot inbox. Automatic alerts require a direct paid request, budget, deadline and reply path.')+'</p>'+
       (data.linked?(data.enabled?button('Выключить','Disable','off'):button('Включить','Enable','on'))+
         button('Отвязать Telegram','Unlink Telegram','unlink'):
         data.code&&/^[a-f0-9]{32}$/.test(data.code)?'<p>'+t('Отправьте эту команду в личный чат @KonturTriadaBot в течение 5 минут. Не делитесь кодом.','Send this command in your private @KonturTriadaBot chat within 5 minutes. Never share the code.')+
           '</p><code style="overflow-wrap:anywhere;user-select:all">/start '+data.code+'</code><a target="_blank" rel="noreferrer noopener" href="https://t.me/KonturTriadaBot">'+t('Открыть бота','Open bot')+'</a>'+
           button('Отменить код','Cancel code','off'):
-        button('Получить одноразовый код','Get one-time code','code'))+button('Обновить статус','Refresh status','status')
+        button('Получить одноразовый код','Get one-time code','code'))+button('Обновить статус','Refresh status','status')+
+      (data.linked&&data.enabled&&data.intake?(data.automatic?button('Остановить автоуведомления','Stop automatic alerts','auto_off'):button('Включить автоуведомления','Enable automatic alerts','auto_on')):'')+
+      (data.intake?btn(t('Заявки Telegram','Telegram requests'),'telegramInbox()')+'<div id="telegram-inbox" class="stack"></div>':'')
     if(data.code)setTimeout(()=>{if(el.isConnected&&el.querySelector('a'))telegramPanel()},300000)
   }catch{el.innerHTML=t('Недоступно','Unavailable')+button('Повторить','Retry','status')}
   finally{el.inert=false}
+}
+
+async function telegramInbox(before=null){
+  const box=$('#telegram-inbox')
+  if(!box||!cloud||!ready||box.inert)return
+  const t=(ru,en)=>lang==='ru'?ru:en
+  box.inert=true
+  box.textContent=tr('Loading…')
+  try{
+    const {data,error}=await supa.rpc('telegram_settings',{action_name:'queue',original:before})
+    if(error||!data)throw Error()
+    const entries=data.entries
+    box.innerHTML=entries.map(x=>card('<strong>№ '+esc(x.id)+' · '+esc(new Date(x.published).toLocaleString(locale()))+'</strong>'+
+      '<p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(x.body)+'</p>'+
+      (x.media==='text'?'':'<p>'+t('Без загрузки вложения','Attachment not downloaded')+' · '+esc(x.media)+'</p>')+
+      (x.deadline?'<p>'+t('Заявленный срок','Stated deadline')+' · '+esc(new Date(x.deadline).toLocaleString(locale()))+'</p>':'')+
+      (/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(x.handle||'')?'<span>@'+esc(x.handle)+'</span>':t('Нет публичного имени','No public username'))
+    )).join('')||t('Заявок нет','No requests')
+    if(before)box.innerHTML+=btn(t('К новым','Newest'),'telegramInbox()')
+    if(entries.length===20){
+      const next=document.createElement('button')
+      next.textContent=t('Ранее','Older')
+      next.onclick=()=>telegramInbox(entries.at(-1).id)
+      box.append(next)
+    }
+  }catch{box.textContent=t('Очередь недоступна','Inbox unavailable')}
+  finally{box.inert=false}
 }
